@@ -3,13 +3,13 @@ use crate::app::{App, Tick};
 use crate::jobs;
 use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
-use crate::surface::{Poke, STEP};
+use crate::surface::{Poke, SAMPLE};
 use crate::views::topic;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
-use smooth_core::store::{OwnEvent, Todo};
+use smooth_core::store::{self, Memo, OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
 use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
@@ -39,6 +39,21 @@ impl App {
         }
         match a {
             Act::None | Act::Slide(_) => {}
+            Act::AppMenu(h, item) => {
+                let front = wins::foreground();
+                if self.st.active == h && self.st.app_menu.contains(&item) && (front == h || self.screens.iter().any(|s| s.input == front)) {
+                    self.close(false);
+                    if front != h {
+                        wins::front(h);
+                    }
+                    if wins::foreground() == h {
+                        jobs::app_menu(&self.link, h, Some(item));
+                    }
+                }
+            }
+            Act::TestBounce => {
+                self.starts(SAMPLE);
+            }
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
@@ -56,7 +71,10 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some()
+                        || self.st.cfg.bar.menu_bar() && matches!(w, What::Widget(_) | What::Weather)
+                        || matches!(w, What::Widget(smooth_core::config::Island::Apps)))
+                    .then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -98,6 +116,15 @@ impl App {
                 }
             }
             Act::HideApp(id) => self.set(|c| c.bar.hidden_apps.push(id)),
+            Act::RecycleBin => {
+                self.close(false);
+                util::thread("recycle", || {
+                    util::run("explorer.exe", "shell:RecycleBinFolder", false);
+                });
+            }
+            Act::Monochrome(id) => self.set(|c| {
+                c.bar.icons.insert(id, smooth_core::config::Bar::MONO.into());
+            }),
             Act::ChooseIcon(id) => {
                 self.close(false);
                 jobs::choose_icon(&self.link, id);
@@ -126,6 +153,9 @@ impl App {
             }
             Act::Window(h) => {
                 self.close(false);
+                if let Some(id) = self.st.owner.get(&h).cloned() {
+                    self.poke(&id, Poke::Focus);
+                }
                 wins::activate(h);
             }
             Act::ShowDesktop => self.show_desktop(),
@@ -190,6 +220,18 @@ impl App {
                 let gone = self.st.stash.clear();
                 self.forget_pictures(gone);
             }
+            Act::MemoView(view) => self.memo_view(view),
+            Act::MemoCopy(i) => {
+                if let Some(m) = self.st.memos.get(i) {
+                    let ok = self.copy(&m.text);
+                    self.say(if ok { tr("Copied") } else { tr("That did not work") }, "");
+                }
+            }
+            Act::MemoDelete => {
+                if matches!(self.st.memo_view, MemoView::Delete(_)) {
+                    self.save_memos();
+                }
+            }
             Act::TodoDone(i) => {
                 if let Some(t) = self.st.todos.get_mut(i) {
                     t.done ^= true;
@@ -201,6 +243,10 @@ impl App {
                     self.st.todos.remove(i);
                 }
                 self.todos_changed();
+            }
+            Act::CycleActivity => {
+                self.st.cycle_activity();
+                self.dirty |= topic::PILL;
             }
             Act::Agent(id) => {
                 if self.st.toast.as_ref().is_some_and(|t| t.to == To::Thread(id.clone())) {
@@ -252,7 +298,14 @@ impl App {
             }
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
-            Act::Result(i) => {
+            Act::SelectApp(i) => {
+                self.st.selected = i;
+                self.dirty |= topic::SEARCH;
+            }
+            Act::Result(i, revision) => {
+                if revision != self.st.revision {
+                    return;
+                }
                 if let Some(h) = self.st.results.get(i).cloned() {
                     self.act(h.act, at);
                 }
@@ -348,6 +401,17 @@ impl App {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
             }
+            Act::RefreshDeveloper => self.after(Tick::Developer, 0),
+            Act::Project(target) => {
+                self.expect();
+                self.close(false);
+                let link = self.link.clone();
+                util::thread("project", move || {
+                    if !smooth_platform::developer::open(target) {
+                        link.send(jobs::Msg::ProjectFailed);
+                    }
+                });
+            }
             Act::Url(u) => {
                 self.expect();
                 self.close(false);
@@ -376,7 +440,18 @@ impl App {
                 self.set_field(None);
                 self.set(|c| c.weather.town = Some(t));
             }
-            Act::Set(f) => self.set(|c| f(c)),
+            Act::Preview(preset) => {
+                self.st.preview = preset;
+                self.dirty |= topic::VIEW;
+            }
+            Act::ApplyPreset => {
+                if let Some(preset) = self.st.preview.take() {
+                    self.set(|c| c.bar.visual_preset = preset);
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Act::ThemeEdit(cmd) => self.theme_command(cmd),
+            Act::Set(f) => self.customize(|c| f(c)),
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
                     self.say(tr("That did not work"), &e.message());
@@ -395,17 +470,11 @@ impl App {
                     self.set(|c| c.ai.claude = to != Claude::Off);
                 }
                 self.after(Tick::Limits, 0);
-                self.st.claude_ready = crate::install::claude_ready();
+                self.st.claude_ready = self.st.cfg.ai.claude && crate::install::claude_ready();
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
-            Act::LookForUpdate => self.look_for_update(),
-            Act::Update => {
-                if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
-                    self.st.update.stage = Stage::Fetching(0.0);
-                    self.dirty |= topic::UPDATE;
-                    crate::update::fetch(&self.link, r, self.run.trial);
-                }
-            }
+            Act::LookForUpdate => self.look_for_update(true),
+            Act::Update => self.fetch_update(false),
             Act::ColorPicker => {
                 self.close(false);
                 crate::pick::colour(&self.link);
@@ -445,13 +514,13 @@ impl App {
             }
             Some(_) => {
                 self.close(false);
-                self.poke(id, Poke::Hop(STEP));
+                self.poke(id, Poke::Focus);
                 // The one at the very back comes next, so clicking again goes through all of them.
                 wins::activate(*w.last().unwrap());
             }
             None => {
                 self.close(false);
-                self.poke(id, Poke::Hop(STEP));
+                self.poke(id, Poke::Focus);
                 wins::activate(first);
             }
         }
@@ -464,22 +533,28 @@ impl App {
             return self.launch(id.to_string(), false);
         };
         self.close(false);
-        self.poke(id, Poke::Hop(STEP));
+        self.poke(id, Poke::Focus);
         wins::activate(w);
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();
         self.close(false);
-        self.starts(&id);
-        util::thread("launch", move || {
-            apps::launch(&id, admin);
-        });
+        let ticket = self.starts(&id);
+        let link = self.link.clone();
+        let target = id.clone();
+        if !util::try_thread("launch", move || {
+            if !apps::launch(&target, admin) {
+                link.send(jobs::Msg::LaunchFailed(target, ticket));
+            }
+        }) {
+            self.stop_hop(&id);
+        }
     }
     fn timer(&mut self, secs: i64, focus: bool) {
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
-        if self.panel() == Some(&What::Start) {
+        if matches!(self.panel(), Some(What::Start(_))) {
             self.close(true);
         }
     }
@@ -513,6 +588,49 @@ impl App {
         }
         clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
     }
+    fn memo_view(&mut self, view: MemoView) {
+        self.show_focus(None);
+        self.set_field(None);
+        self.st.drafts.remove(&Field::Memo);
+        if let MemoView::Write(index) = view {
+            let text = index.and_then(|i| self.st.memos.get(i)).map_or("", |m| m.text.as_str());
+            let mut t = TextBox::new(text);
+            t.place(0, false);
+            self.st.drafts.insert(Field::Memo, t);
+            self.set_field(Some(Field::Memo));
+        }
+        self.st.memo_view = view;
+        self.dirty |= topic::VIEW;
+    }
+    fn save_memos(&mut self) {
+        // Keep the draft and original list until the atomic write succeeds.
+        let mut next = self.st.memos.clone();
+        match self.st.memo_view {
+            MemoView::Write(index) => {
+                let text = self.st.draft(Field::Memo);
+                if text.trim().is_empty() {
+                    return;
+                }
+                let m = Memo { text: text.into(), at: util::now() };
+                if let Some(i) = index {
+                    let Some(old) = next.get_mut(i) else { return };
+                    *old = m;
+                } else {
+                    next.insert(0, m);
+                }
+            }
+            MemoView::Delete(i) if i < next.len() => {
+                next.remove(i);
+            }
+            _ => return,
+        }
+        if let Err(e) = store::save(&crate::app::file("notes.json"), &next) {
+            self.say(tr("That did not work"), &e.to_string());
+            return;
+        }
+        self.st.memos = next;
+        self.memo_view(MemoView::List);
+    }
     fn todos_changed(&mut self) {
         self.unsaved.todos = true;
         self.after(Tick::Save, 500);
@@ -533,6 +651,11 @@ impl App {
         };
         match f {
             Field::Search | Field::Filter | Field::Clips => {}
+            Field::Memo => {
+                if matches!(self.st.memo_view, MemoView::Write(_)) {
+                    self.save_memos();
+                }
+            }
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
@@ -607,7 +730,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::ThemeName | Field::Font | Field::WidgetLabel(_) | Field::Github => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -616,7 +739,8 @@ impl App {
         let t = self.st.draft(f).trim().to_string();
         match f {
             Field::Name => self.set(|c| c.general.name = t),
-            Field::Font => self.set(|c| c.look.font = t),
+            Field::WidgetLabel(i) => self.customize(|c| c.menu.widgets.entry(i).or_default().label = t),
+            Field::Font => self.customize(|c| c.look.font = t),
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

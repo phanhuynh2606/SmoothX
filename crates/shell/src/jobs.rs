@@ -22,6 +22,8 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    AppMenu(isize, Vec<os::wins::MenuItem>),
+    LaunchFailed(String, u64),
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
@@ -50,17 +52,21 @@ pub enum Msg {
     Pins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
     Recent(Vec<(String, String)>),
-    Files(String, Vec<os::files::Hit>),
+    Files(u64, Vec<os::files::Hit>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
-    Limits(Vec<Plan>, Found),
-    Release(crate::update::Answer),
+    Developer(os::developer::Dashboard),
+    ProjectFailed,
+    Limits(Vec<Plan>, Found, smooth_core::config::Ai),
+    Release(crate::update::Answer, bool),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
-    /// It is in place, or what went wrong.
-    Updated(Result<(), String>),
+    /// Ask again just before replacing the running copy.
+    ConfirmUpdate(Sender<bool>),
+    /// True if installed, false if deferred, or what went wrong.
+    Updated(Result<bool, String>),
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
@@ -294,8 +300,28 @@ pub fn wallpapers(link: &Link) {
     thread("wallpapers", move || link.send(Msg::Wallpapers(os::wallpaper::choices(60))));
 }
 
+// A stalled provider must neither block the UI nor spawn unbounded workers.
+pub fn app_menu(link: &Link, h: isize, invoke: Option<os::wins::MenuItem>) {
+    static BUSY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if BUSY.fetch_add(1, SeqCst) >= 2 {
+        BUSY.fetch_sub(1, SeqCst);
+        return;
+    }
+    let deadline = Instant::now() + Duration::from_millis(350);
+    let link = link.clone();
+    if !os::util::try_thread("app-menu", move || {
+        let menu = os::wins::app_menu(h, invoke.as_ref(), deadline).unwrap_or_default();
+        BUSY.fetch_sub(1, SeqCst);
+        if invoke.is_none() && Instant::now() < deadline && os::wins::foreground() == h {
+            link.send(Msg::AppMenu(h, menu));
+        }
+    }) {
+        BUSY.fetch_sub(1, SeqCst);
+    }
+}
+
 static QUERY: AtomicU64 = AtomicU64::new(0);
-pub fn files(link: &Link, query: String) {
+pub fn files(link: &Link, query: String, revision: u64) {
     let link = link.clone();
     let turn = QUERY.fetch_add(1, SeqCst) + 1;
     thread("files", move || {
@@ -304,13 +330,13 @@ pub fn files(link: &Link, query: String) {
         let current = || QUERY.load(SeqCst) == turn;
         let mut hits = os::files::search(&query, MAX).unwrap_or_default();
         if current() {
-            link.send(Msg::Files(query.clone(), hits.clone()));
+            link.send(Msg::Files(revision, hits.clone()));
         }
         if hits.len() < MAX && current() {
             let more = os::files::elsewhere(&query, MAX - hits.len());
             if !more.is_empty() && current() {
                 hits.extend(more);
-                link.send(Msg::Files(query, hits));
+                link.send(Msg::Files(revision, hits));
             }
         }
     });
@@ -408,11 +434,11 @@ pub fn agents(link: &Link) {
 pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
     let (link, cfg) = (link.clone(), cfg.clone());
     thread("limits", move || {
-        let f = claude_file();
-        let app = claude_app_file();
+        let app = cfg.claude.then(claude_app_file).flatten();
         let claude = app.is_some();
         let mut all = vec![];
         if cfg.claude {
+            let f = claude_file();
             all.extend(std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)));
             all.extend(app.and_then(claude_app));
         }
@@ -421,15 +447,13 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         if let Some(home) = &home {
             all.extend(codex(home.join("sessions"), codex_since));
         }
-        let files = t3_files();
+        let files = cfg.t3.then(t3_files).flatten();
         let mut t3: Vec<Plan> = files.iter().flatten().filter_map(|f| usage::t3(&std::fs::read_to_string(f).ok()?)).collect();
         // It reads all accounts together, so one that stayed behind was removed there.
         let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
         t3.retain(|p| p.seen > newest - 86400);
         let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, own: vec![] };
-        if cfg.t3 {
-            all.extend(t3);
-        }
+        all.extend(t3);
         for s in &cfg.sources {
             let own = match s.starts_with("https://") {
                 true => usage::own(&fetched(s), s, os::util::now()),
@@ -448,7 +472,7 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         });
         // A slow custom source may have kept this worker alive across an account switch.
         if home.as_ref().and_then(|p| age(&p.join("auth.json"))) == codex_since {
-            link.send(Msg::Limits(all, found));
+            link.send(Msg::Limits(all, found, cfg));
         }
     });
 }
@@ -511,7 +535,7 @@ fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
 }
 
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
-pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
+pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, blur: usize) {
     let link = link.clone();
     thread("wallpaper", move || {
         let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
@@ -520,7 +544,7 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
             .into_iter()
             .map(|(id, x, y, w, h)| {
                 let mut p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), (w / 8).max(1) as u32, (h / 8).max(1) as u32);
-                p.blur(9);
+                p.blur(blur);
                 (id, p)
             })
             .collect();

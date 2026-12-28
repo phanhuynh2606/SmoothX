@@ -241,8 +241,12 @@ process means nothing. An app counts as gone when its entry is, and only then do
 
 ## Updating
 
-`shell/update.rs` does it, `core/release.rs` reads what GitHub says. SmoothX looks for a new version 40 seconds after it starts and every six hours, and tells about each
-version once. It never installs anything by itself.
+`shell/update.rs` handles the download and handover. `core/release.rs` reads the SmoothX release metadata.
+With background checks enabled, SmoothX normally checks 40 seconds after launch and every six hours thereafter.
+`general.updates` accepts `off`, `notify-only` (default) and `automatic`. The old booleans map to Off and Notify Only.
+In Automatic mode the UI thread checks for games and full-screen windows before the download and again just before the file swap.
+If it must wait at the second check, the worker discards the staged file. The next eligible check downloads a fresh copy.
+Switching away from Automatic cancels a pending installation. A rollback blocks automatic installation of that version and older releases.
 
 A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smoothx.exe` in this repository with a
 SHA-256 sum. The sum is the one GitHub works out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not
@@ -269,12 +273,13 @@ In `%LOCALAPPDATA%\SmoothX` (or the folder in `SMOOTHX_HOME`):
 | | |
 |---|---|
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
-| `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
+| `notes.json`, `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
 | `stash` | the pictures that were copied |
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |
-| `update.json` | which version ran last, and which one you have been told about |
-| `claude.json` | the last plan limits Claude Code reported |
+| `update.json` | last launch, notification and rollback versions |
+| `claude.json` | the last Claude Code status line payload with rate limits |
+| `widgets/` | optional local project list and [JSON cards](WIDGETS.md) |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
 
 Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version.
@@ -283,7 +288,8 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smoothx --try` starts beside the taskbar and takes no keys.
 - `smoothx --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `widget-developer`, `widget-notes`, `note-edit`, `note-delete`, `pill-live`, `pill-download`, `update`, `updating`…
+- Add `dual`, `radius=8`, `profile=developer` or `preset=Onyx` to a render to preview desktop settings.
 - `smoothx --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTHX_HOME` is the data folder. Two copies with different folders can run at once.
@@ -293,5 +299,4 @@ Every file is written next to the old one and then swapped in, so a power cut le
 ## Left out on purpose
 
 - An assistant to chat with: not before 1.0. It needs keys, a renderer for answers, and a good reason to be in a shell.
-- Updates that install themselves: a shell should not restart in the middle of something.
 - Replacing Win+Tab and virtual desktops: Windows has no public interface for them.

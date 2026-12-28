@@ -74,7 +74,7 @@ fn network_answers() {
 fn releases() {
     feed(
         &[
-            r##"{"tag_name":"v0.3.0","html_url":"https://github.com/phanhuynh2606/SmoothX/releases/tag/v0.3.0","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"smoothx.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/phanhuynh2606/SmoothX/releases/assets/1","browser_download_url":"https://github.com/phanhuynh2606/SmoothX/releases/download/v0.3.0/smoothx.exe"}]}"##,
+            r##"{"tag_name":"v0.3.0","draft":false,"prerelease":false,"html_url":"https://github.com/phanhuynh2606/SmoothX/releases/tag/v0.3.0","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"smoothx.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/phanhuynh2606/SmoothX/releases/assets/1","browser_download_url":"https://github.com/phanhuynh2606/SmoothX/releases/download/v0.3.0/smoothx.exe"}]}"##,
         ],
         |t| drop(release::read(t)),
     );
@@ -109,6 +109,168 @@ fn plan_limits() {
         ],
         |t| drop(usage::codex(t, 0)),
     );
+}
+
+#[test]
+fn menu_values_recover_individually_and_clamp_to_the_monitor() {
+    use config::{Config, Notch, VisualPreset};
+    let c = Config::parse("[menu]\nthickness=80\nmargin=200\nradius=29\nwidth=99\nheight=200\ncurve=99\nblur=250\nnotch='bad'\ntimer=false\nmusic=3");
+    let m = &c.menu;
+    assert_eq!((m.thickness, m.margin, m.radius, m.width, m.height, m.curve, m.blur), (52, Some(120), Some(24), 120, 90, 22, 24));
+    assert_eq!(m.notch, Notch::Always);
+    assert!(m.music && !m.timer);
+    assert!(m.margin(VisualPreset::LiquidGlass, 720.) < 120.);
+    assert_eq!(Config::parse(&toml::to_string(&c).unwrap()), c);
+}
+
+#[test]
+fn legacy_layout_and_invalid_appearance_fields_are_independent() {
+    use config::{Config, MotionStyle, VisualPreset};
+    let legacy = r##"
+[general]
+language = "vi"
+welcomed = true
+[look]
+style = "calm"
+accent = "#BE4075"
+[alerts]
+agents = "off"
+[ai]
+t3 = false
+claude = false
+codex = false
+[bar]
+order = ["notes", "status", "pill", "apps"]
+hide_idle_pill = true
+magnify = false
+dual = false
+radius = 9.0
+"##;
+    let mut old = Config::parse(legacy);
+    assert_eq!(old.bar.visual_preset, VisualPreset::SmoothX);
+    assert!(!old.bar.dual_bar() && !old.launch_bounce());
+    assert_eq!(old.bar.corner_radius(), 9.0);
+    assert!(old.bar.hide_idle_pill && !old.ai.has_sources());
+    for bad in ["visual_preset = 7", "visual_preset = 'future'", "launch_bounce = 'yes'", "launch_bounce = 1"] {
+        assert_eq!(Config::parse(&format!("{legacy}{bad}")), old);
+    }
+    let c = Config::parse(&format!("{legacy}visual_preset = 'liquid-glass'\nlaunch_bounce = 'bad'\nicon_size = 999.0"));
+    assert!(c.bar.dual_bar() && !c.launch_bounce());
+    assert_eq!(c.bar.icon_size, config::Bar::ICON_SIZE_MAX);
+    let c = Config::parse(&format!("{legacy}visual_preset = false\nlaunch_bounce = true"));
+    assert!(c.launch_bounce() && !c.bar.magnify);
+    old.look.style = MotionStyle::Springy;
+    assert!(old.launch_bounce());
+    old.bar.launch_bounce = Some(false);
+    old.bar.magnify = true;
+    assert!(!old.launch_bounce());
+}
+
+#[test]
+fn dock_values_are_independent_and_bounded() {
+    use config::{Bar, Config, DockEdge, Edge, Hide, Indicator};
+    let legacy = "[bar]\ndual=true\nhide='covered'\nreserve_space=false\norder=['notes','status','pill','apps']\nhide_idle_pill=true\n";
+    let old = Config::parse(legacy);
+    assert_eq!((old.bar.dock_edge, old.bar.icon_size, old.bar.hiding(Edge::Bottom)), (DockEdge::Bottom, 26.0, Hide::Covered));
+    assert!(!old.bar.reserves(Edge::Bottom));
+    for bad in [
+        "dock_edge='top'",
+        "dock_hide=3",
+        "dock_reserve_space=[]",
+        "reveal_delay_ms=-1",
+        "magnify_scale=nan",
+        "magnify_range=-1",
+        "indicator='star'",
+        "attention=2",
+        "active_color='bad'",
+        "recycle_bin='on'",
+        "show_recent=7",
+        "recent=[7]",
+        "icons={bad=9}",
+    ] {
+        assert_eq!(Config::parse(&format!("{legacy}{bad}")), old, "{bad}");
+    }
+    let c = Config::parse(&format!(
+        "{legacy}{}",
+        r##"
+dock_edge="right"
+dock_hide="never"
+dock_reserve_space=true
+reveal_delay_ms=65000
+icon_size=999.0
+magnify_scale=3.0
+magnify_range=50
+indicator="pill"
+attention=false
+active_color="#cc5588"
+recycle_bin=true
+show_recent=true
+recent=["a","a","","b","c","d","e","f"]
+icons={app="monochrome"}
+"##
+    ));
+    let b = &c.bar;
+    assert!(b.reserves(Edge::Bottom) && !b.reserves(Edge::Top));
+    assert_eq!((b.reveal_delay_ms, b.icon_size, b.magnify_scale, b.magnify_range), (Bar::MAX_DELAY, 80.0, 2.0, 5));
+    assert_eq!(b.recent, ["a", "b", "c", "d", "e"]);
+    assert_eq!(b.indicator, Indicator::Pill);
+    assert!(b.recycle_bin && !b.attention && b.hide_idle_pill);
+    assert_eq!(b.icons["app"], Bar::MONO);
+    assert_eq!(Config::parse(&toml::to_string(&c).unwrap()), c);
+}
+
+#[test]
+fn bounce_transitions_and_display_overrides_survive_bad_fields() {
+    use config::{Config, Island, WidgetIcon, Zone};
+    let base = "[bar]\norder=['notes','status','apps','pill']\nhide_idle_pill=true\n";
+    let old = Config::parse(base);
+    let b = &old.bar;
+    assert_eq!((b.bounce_height, b.bounce_speed, b.max_hops), (15, 1.0, 8));
+    assert!(b.animate_content && b.animate_panels && b.animate_notch && b.press_feedback && !old.menu.per_monitor);
+    for key in [
+        "bounce_height=-1",
+        "bounce_speed=nan",
+        "bounce_speed=inf",
+        "max_hops='12'",
+        "animate_content=0",
+        "animate_panels=[]",
+        "animate_notch='on'",
+        "press_feedback=1",
+        "[menu]\nwidgets=9",
+        "[menu]\nper_monitor=[]",
+        "[menu]\ndisplays='none'",
+    ] {
+        assert_eq!(Config::parse(&format!("{base}{key}")), old, "{key}");
+    }
+    for (n, k, h, s, count) in [(0, 0.1, 6, 0.5, 1), (200, 7.5, 36, 2.0, 12)] {
+        let cfg = Config::parse(&format!("{base}bounce_height={n}\nbounce_speed={k}\nmax_hops={n}"));
+        assert_eq!((cfg.bar.bounce_height, cfg.bar.bounce_speed, cfg.bar.max_hops), (h, s, count));
+    }
+    let mut cfg = Config::parse(&format!(
+        "{base}{}",
+        r#"
+dual=true
+[menu]
+per_monitor=true
+[menu.widgets.notes]
+label=" My work "
+icon="star"
+color="invalid"
+compact=true
+[menu.displays.D1]
+thickness=200
+"#
+    ));
+    let w = &cfg.menu.widgets[&Island::Notes];
+    assert!(w.color.is_empty() && w.compact && w.label == "My work" && w.icon == WidgetIcon::Star);
+    assert_eq!(cfg.menu.displays["D1"].thickness, Some(52));
+    cfg.menu.set_zone(Some("D1"), Island::Notes, Zone::Right);
+    assert_eq!(cfg.menu.zone(Island::Notes), Zone::Left);
+    cfg.bar.dual = false;
+    let saved = Config::parse(&toml::to_string(&cfg).unwrap());
+    assert_eq!(saved.bar.order, old.bar.order);
+    assert_eq!(saved.menu, cfg.menu);
+    assert!(saved.bar.hide_idle_pill);
 }
 
 #[test]
@@ -155,4 +317,30 @@ fn text_fields() {
         assert!(a <= b && b <= t.len());
         let _ = (t.selected(), t.before(b));
     }
+}
+
+#[test]
+fn control_tiles_and_launcher_choices_recover_independently() {
+    use config::{Config, Launcher, Tile};
+    let mut c = Config::parse(
+        r#"[menu]
+control_center=true
+tiles=["media","sound","media"]
+[search]
+button="launchpad"
+win="nonsense"
+shortcut="spotlight"
+files=false"#,
+    );
+    assert!(c.menu.control_center);
+    assert_eq!(c.menu.tiles, [Tile::Media, Tile::Sound]);
+    assert_eq!((c.search.button, c.search.win, c.search.shortcut), (Launcher::Launchpad, Launcher::Start, Launcher::Spotlight));
+    assert!(!c.search.files);
+    assert!(c.general.system_shortcuts());
+    c.general.restore_shortcuts();
+    assert!(!c.general.system_shortcuts());
+    let c = Config::parse("[menu]\ncontrol_center=true\ntiles=[42]");
+    assert!(c.menu.control_center);
+    assert_eq!(c.menu.tiles, Tile::ALL);
+    assert!(!Config::default().menu.control_center);
 }

@@ -175,26 +175,31 @@ pub fn give_back(time: Duration) {
 }
 /// Put everything back. Safe to call at any time, from any process, but it waits for Explorer.
 pub fn restore() {
-    let Ok(t) = std::fs::read_to_string(note()) else { return };
-    let bars = explorer_bars();
+    restore_saved(&note(), explorer_bars, |bars, state| {
+        RETURNED.store(true, SeqCst);
+        let show = || {
+            for &h in bars {
+                unsafe {
+                    let _ = ShowWindowAsync(h, SW_SHOWNA);
+                }
+            }
+        };
+        show();
+        set_state(state);
+        show();
+    });
+}
+
+fn restore_saved(path: &std::path::Path, bars: impl FnOnce() -> Vec<HWND>, apply: impl FnOnce(&[HWND], u32)) {
+    let Ok(t) = std::fs::read_to_string(path) else { return };
+    let bars = bars();
     if bars.is_empty() {
         // Explorer is not running; it will start with a visible taskbar and the note stays for later.
         return;
     }
-    RETURNED.store(true, SeqCst);
-    let show = || {
-        for h in &bars {
-            unsafe {
-                let _ = ShowWindowAsync(*h, SW_SHOWNA);
-            }
-        }
-    };
-    show();
-    set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
-    // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
-    let _ = std::fs::remove_file(note());
-    // Another copy that is still running may have hidden it in the meantime.
-    show();
+    apply(&bars, t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
+    // Keep the marker for the guard until Explorer has answered.
+    let _ = std::fs::remove_file(path);
 }
 
 /// A taskbar that hides itself can come back stuck in view, until the pointer passes over it.
@@ -221,21 +226,29 @@ pub fn settle() {
 }
 
 /// The screen-edge rectangle a strip reserves on `m`.
-pub fn strip_rect(m: &crate::util::Monitor, top: bool, height: i32) -> RECT {
+pub fn strip_rect(m: &crate::util::Monitor, edge: u32, height: i32) -> RECT {
     let h = height.max(0);
-    let (from, to) = if top { (m.y, m.y + h) } else { (m.y + m.h - h, m.y + m.h) };
-    RECT { left: m.x, top: from, right: m.x + m.w, bottom: to }
+    let mut r = RECT { left: m.x, top: m.y, right: m.x + m.w, bottom: m.y + m.h };
+    match edge {
+        ABE_LEFT => r.right = r.left + h,
+        ABE_RIGHT => r.left = r.right - h,
+        ABE_TOP => r.bottom = r.top + h,
+        _ => r.top = r.bottom - h,
+    }
+    r
 }
 
-/// Whether `work` (`left, top, right, bottom`) still overlaps the reserved edge strip.
-pub fn strip_uncovered(work: (i32, i32, i32, i32), m: &crate::util::Monitor, top: bool, height: i32) -> bool {
+/// Whether maximised windows would overlap the reserved strip.
+pub fn strip_uncovered(work: (i32, i32, i32, i32), m: &crate::util::Monitor, edge: u32, height: i32) -> bool {
     if height <= 0 {
         return false;
     }
-    if top {
-        work.1 < m.y + height
-    } else {
-        work.3 > m.y + m.h - height
+    let r = strip_rect(m, edge, height);
+    match edge {
+        ABE_LEFT => work.0 < r.right,
+        ABE_RIGHT => work.2 > r.left,
+        ABE_TOP => work.1 < r.bottom,
+        _ => work.3 > r.top,
     }
 }
 
@@ -261,9 +274,8 @@ impl Strip {
         });
         Strip { hwnd }
     }
-    pub fn set(&self, m: &crate::util::Monitor, top: bool, height: i32) {
-        let rc = strip_rect(m, top, height);
-        let edge = if top { ABE_TOP } else { ABE_BOTTOM };
+    pub fn set(&self, m: &crate::util::Monitor, edge: u32, height: i32) {
+        let rc = strip_rect(m, edge, height);
         let hwnd = self.hwnd;
         ask(move || {
             let mut d = data(crate::util::hwnd(hwnd));
@@ -287,6 +299,30 @@ impl Drop for Strip {
 mod tests {
     use super::*;
 
+    #[test]
+    fn crash_marker_waits_for_explorer_and_restores_once() {
+        let dir = std::env::temp_dir().join(format!("smooth-taskbar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("taskbar.txt");
+        for (value, state) in [("1", ABS_AUTOHIDE), ("0", 0), ("broken", ABS_ALWAYSONTOP)] {
+            std::fs::write(&path, value).unwrap();
+            restore_saved(&path, Vec::new, |_, _| panic!("Explorer down"));
+            assert!(path.exists());
+            let mut restored = None;
+            restore_saved(
+                &path,
+                || vec![HWND::default(); 2],
+                |bars, s| {
+                    assert!(path.exists());
+                    restored = Some((bars.len(), s));
+                },
+            );
+            assert_eq!(restored, Some((2, state)));
+            assert!(!path.exists());
+            restore_saved(&path, || panic!("already restored"), |_, _| unreachable!());
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
     #[test]
     #[ignore = "shows the real desktop twice, run with Smooth replacing the taskbar"]
     fn show_desktop_minimizes_and_restores_a_window() {
@@ -315,20 +351,26 @@ mod tests {
     #[test]
     fn strip_rect_and_work_area_check_top_and_bottom() {
         let m = crate::util::Monitor { id: 1, name: String::new(), x: -1920, y: 120, w: 1920, h: 1200, scale: 1.0, primary: false };
-        let bottom = strip_rect(&m, false, 60);
+        let bottom = strip_rect(&m, ABE_BOTTOM, 60);
         assert_eq!((bottom.left, bottom.top, bottom.right, bottom.bottom), (-1920, 1260, 0, 1320));
-        let top = strip_rect(&m, true, 60);
+        let top = strip_rect(&m, ABE_TOP, 60);
         assert_eq!((top.left, top.top, top.right, top.bottom), (-1920, 120, 0, 180));
 
+        for (edge, x) in [(ABE_LEFT, -1920), (ABE_RIGHT, -60)] {
+            let r = strip_rect(&m, edge, 60);
+            assert_eq!((r.left, r.top, r.right, r.bottom), (x, 120, x + 60, 1320));
+            assert!(strip_uncovered((-1920, 120, 0, 1320), &m, edge, 60));
+            assert!(!strip_uncovered((-1860, 180, -60, 1320), &m, edge, 60));
+        }
         // Full monitor work area leaves the strip uncovered.
-        assert!(strip_uncovered((-1920, 120, 0, 1320), &m, false, 60));
-        assert!(strip_uncovered((-1920, 120, 0, 1320), &m, true, 60));
+        assert!(strip_uncovered((-1920, 120, 0, 1320), &m, ABE_BOTTOM, 60));
+        assert!(strip_uncovered((-1920, 120, 0, 1320), &m, ABE_TOP, 60));
         // Exact reservation or extra space reserved by another bar is covered.
-        assert!(!strip_uncovered((-1920, 120, 0, 1260), &m, false, 60));
-        assert!(!strip_uncovered((-1920, 120, 0, 1200), &m, false, 60));
-        assert!(!strip_uncovered((-1920, 180, 0, 1320), &m, true, 60));
-        assert!(!strip_uncovered((-1920, 220, 0, 1320), &m, true, 60));
-        assert!(!strip_uncovered((-1920, 120, 0, 1320), &m, false, 0));
+        assert!(!strip_uncovered((-1920, 120, 0, 1260), &m, ABE_BOTTOM, 60));
+        assert!(!strip_uncovered((-1920, 120, 0, 1200), &m, ABE_BOTTOM, 60));
+        assert!(!strip_uncovered((-1920, 180, 0, 1320), &m, ABE_TOP, 60));
+        assert!(!strip_uncovered((-1920, 220, 0, 1320), &m, ABE_TOP, 60));
+        assert!(!strip_uncovered((-1920, 120, 0, 1320), &m, ABE_BOTTOM, 0));
     }
     #[test]
     #[ignore = "opens a window of Windows for a moment"]

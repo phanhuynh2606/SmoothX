@@ -27,6 +27,9 @@ pub struct Plan {
     pub seen: i64,
     /// How often a limit can still be reset by hand.
     pub spare: u32,
+    /// Session totals only when supplied by the local client.
+    pub tokens: Option<u64>,
+    pub cost_usd: Option<f64>,
 }
 
 /// Something worth telling.
@@ -161,7 +164,9 @@ pub fn claude(json: &str, seen: i64) -> Option<Plan> {
         Some(Window { label: String::new(), used: num(w, &["used_percentage"])? as f32, resets_at: secs(num(w, &["resets_at"])?), length })
     };
     let windows: Vec<_> = [win("five_hour", 5 * 3600), win("seven_day", 7 * DAY)].into_iter().flatten().collect();
-    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
+    let tokens = v.pointer("/context_window/total_input_tokens").and_then(Value::as_u64).and_then(|input| input.checked_add(v.pointer("/context_window/total_output_tokens")?.as_u64()?));
+    let cost_usd = v.pointer("/cost/total_cost_usd").and_then(Value::as_f64).filter(|v| v.is_finite() && *v >= 0.0);
+    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude Code".into(), maker: "Claude".into(), windows, seen, tokens, cost_usd, ..Default::default() })
 }
 
 /// Session files arrive in descending modification order. A later write can be
@@ -195,7 +200,7 @@ pub fn claude_app(json: &str, now: i64) -> Option<Plan> {
         Some(Window { label: String::new(), used: if now - seen >= length { 0.0 } else { used }, resets_at: 0, length })
     };
     let windows: Vec<_> = [win("fh", 5 * 3600), win("sd", 7 * DAY)].into_iter().flatten().collect();
-    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
+    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, ..Default::default() })
 }
 
 /// The last limits recorded in a Codex session file (one JSON object per line).
@@ -219,7 +224,8 @@ pub fn codex(jsonl: &str, seen: i64) -> Option<Plan> {
             let resets_at = num(w, &["resets_at", "resetsAt", "reset_at"]).map(secs).or_else(|| num(w, &["resets_in_seconds"]).map(|t| seen + secs(t))).unwrap_or(0);
             windows.push(Window { label: String::new(), used: num(w, &["used_percent", "usedPercent"])? as f32, resets_at, length: long });
         }
-        (!windows.is_empty()).then(|| Plan { id: "codex".into(), name: "Codex".into(), maker: "Codex".into(), windows, seen, spare: 0 })
+        let tokens = v.pointer("/payload/info/total_token_usage/total_tokens").and_then(Value::as_u64);
+        (!windows.is_empty()).then(|| Plan { id: "codex".into(), name: "Codex".into(), maker: "Codex".into(), windows, seen, tokens, ..Default::default() })
     })
 }
 
@@ -266,6 +272,7 @@ pub fn t3(json: &str) -> Option<Plan> {
         windows,
         seen: limits.get("checkedAt").and_then(moment).unwrap_or(0),
         spare: limits.pointer("/resetCredits/availableCount").and_then(Value::as_u64).unwrap_or(0) as u32,
+        ..Default::default()
     })
 }
 
@@ -293,7 +300,7 @@ pub fn own(json: &str, from: &str, seen: i64) -> Vec<Plan> {
         };
         let windows: Vec<_> = v.get("windows")?.as_array()?.iter().filter_map(one).collect();
         let seen = v.get("seen").and_then(moment).unwrap_or(seen);
-        (!windows.is_empty()).then(|| Plan { id: format!("{from}#{name}"), maker: name.clone(), name, windows, seen, spare: 0 })
+        (!windows.is_empty()).then(|| Plan { id: format!("{from}#{name}"), maker: name.clone(), name, windows, seen, ..Default::default() })
     };
     list.iter().filter_map(plan).collect()
 }
@@ -303,6 +310,17 @@ mod tests {
     use super::*;
     fn win(used: f32, resets_at: i64, length: i64) -> Window {
         Window { label: String::new(), used, resets_at, length }
+    }
+    #[test]
+    fn client_session_totals_are_optional_and_never_estimated_from_quota() {
+        let data = r#"{"rate_limits":{"five_hour":{"used_percentage":20,"resets_at":77}},"cost":{"total_cost_usd":1.23},"context_window":{"total_input_tokens":120,"total_output_tokens":35}}"#;
+        let c = claude(data, 1).unwrap();
+        assert_eq!((c.tokens, c.cost_usd), (Some(155), Some(1.23)));
+        assert_eq!(claude(&data.replace("35", "null"), 1).unwrap().tokens, None);
+        let line = r#"{"payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":24}},"info":{"total_token_usage":{"total_tokens":583}}}}"#;
+        let c = codex(line, 1).unwrap();
+        assert_eq!((c.tokens, c.cost_usd), (Some(583), None));
+        assert_eq!(codex(&line.replace("583", "-1"), 1).unwrap().tokens, None);
     }
     #[test]
     fn reads_claude() {

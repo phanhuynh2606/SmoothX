@@ -8,7 +8,7 @@ use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
-use smooth_core::config::Edge;
+use smooth_core::config::{DockEdge, Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
@@ -40,8 +40,6 @@ fn strip(i: i32, total: f32, k: f32) -> (f32, f32) {
 fn tile(k: f32) -> f32 {
     (TILE * k).round() / k
 }
-/// How much an icon grows right under the pointer.
-const GROWTH: f32 = 1.4;
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
@@ -227,13 +225,21 @@ struct Live {
 pub enum Poke {
     Down,
     Up,
-    /// So many units high.
-    Hop(f32),
+    Settle,
+    Focus,
+    Attention,
+    Launch(Duration),
     Dip,
 }
-/// How far a hop goes when something opens, and when it only comes to the front.
-pub const LEAP: f32 = 15.0;
-pub const STEP: f32 = 6.0;
+pub const SAMPLE: &str = "bounce:sample";
+
+fn direction(b: &smooth_core::config::Bar) -> (bool, f32) {
+    match b.dock_edge {
+        DockEdge::Left => (true, 1.0),
+        DockEdge::Right => (true, -1.0),
+        DockEdge::Bottom => (false, if b.edge_for(Island::Apps) == Edge::Bottom { -1.0 } else { 1.0 }),
+    }
+}
 
 /// One content of the glass. Another panel is a new page fading in; another list under the
 /// same chrome keeps this page and cross-fades only the list.
@@ -343,7 +349,13 @@ impl Page {
                     b.mark(k, None)?;
                     self.body = Some(b);
                 }
-                self.body.as_mut().unwrap().paint(cx, w, true)?;
+                let b = self.body.as_mut().unwrap();
+                b.paint(cx, w, true)?;
+                if matches!(w, What::Widget(Island::Notes)) {
+                    if let Some(r) = b.out.caret {
+                        b.show(cx, w, r)?;
+                    }
+                }
             }
             None => {
                 if let Some(b) = self.body.take() {
@@ -455,7 +467,7 @@ impl Page {
             let was = old.remove(&s.key);
             let fresh = was.is_none();
             let mut live = was.unwrap_or(Live { sprite: s.clone(), pic: None, dot: None });
-            let q = r.h / 2.0;
+            let q = r.w.min(r.h) / 2.0;
             match &s.draw {
                 Drawn::Dot(col) => {
                     if live.dot.is_none() {
@@ -491,17 +503,32 @@ impl Page {
                     }
                     if fresh {
                         // It stands on the edge of the screen; the mark turns around its middle.
-                        let ground = if s.draw == Drawn::Mark { r.h / 2.0 } else { self.ground(cx, r.h) };
-                        l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
+                        let (horizontal, sign) = direction(&cx.st.cfg.bar);
+                        let edge = if sign > 0.0 { 0.0 } else { 1.0 };
+                        let (x, y) = if s.draw == Drawn::Mark && s.key != SAMPLE {
+                            (0.5, 0.5)
+                        } else if horizontal {
+                            (edge, 0.5)
+                        } else {
+                            (0.5, edge)
+                        };
+                        l.visual.SetCenterPoint(Vector3 { X: r.w * x, Y: r.h * y, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
-                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
-                        if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
+                        let b = &cx.st.cfg.bar;
+                        let (x, y) = match b.dock_edge {
+                            smooth_core::config::DockEdge::Left => (0.0, r.h / 2.0),
+                            smooth_core::config::DockEdge::Right => (r.w, r.h / 2.0),
+                            _ => (r.w / 2.0, self.ground(cx, r.h)),
+                        };
+                        holder.SetCenterPoint(Vector3 { X: x, Y: y, Z: 0.0 })?;
+                        if b.magnify && !cx.motion.reduced {
+                            let dock = crate::views::bar::Dock::new(b, cx.ctx);
+                            cx.lens.attach(&holder.cast()?, dock.slot * (b.magnify_range as f32 + 0.2) * k, dock.scale, b.vertical())?;
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
-                        glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
+                        glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh && self.held.is_some()))?;
                     }
                     if fresh && !first {
                         fade(holder, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
@@ -529,39 +556,48 @@ impl Page {
         Ok(())
     }
     /// Put a held sprite under the pointer.
-    pub fn carry(&self, key: &str, x: f32, k: f32) -> Result<()> {
+    pub fn carry(&self, key: &str, x: f32, k: f32, vertical: bool) -> Result<()> {
         if let Some((l, s)) = self.sprites.get(key).and_then(|l| Some((l.pic.as_ref()?, &l.sprite))) {
-            glide(&l.0, ((x - s.r.w / 2.0) * k).round(), (s.r.y * k).round(), None)?;
+            let at = x - s.r.w / 2.0;
+            let (x, y) = if vertical { (s.r.x, at) } else { (at, s.r.y) };
+            glide(&l.0, (x * k).round(), (y * k).round(), None)?;
         }
         Ok(())
     }
 
     /// The side of a picture that is towards the edge of the screen.
     fn ground(&self, cx: &Cx, h: f32) -> f32 {
-        if cx.st.cfg.bar.edge == Edge::Bottom {
+        if cx.st.cfg.bar.edge_for(Island::Apps) == Edge::Bottom {
             h
         } else {
             0.0
         }
     }
-    /// Let a picture feel what happened to it.
+    pub fn has_icon(&self, key: &str) -> bool {
+        self.sprites.contains_key(key) && self.held.as_deref() != Some(key)
+    }
     pub fn poke(&self, cx: &Cx, key: &str, p: Poke) -> Result<()> {
         let Some((_, l)) = self.sprites.get(key).and_then(|l| l.pic.as_ref()) else { return Ok(()) };
-        let up = if cx.st.cfg.bar.edge == Edge::Bottom { cx.scale } else { -cx.scale };
         let v: Visual = l.visual.cast()?;
+        let b = &cx.st.cfg.bar;
+        let (horizontal, sign) = direction(b);
+        let hop = |height: f32, time: Duration| play::hop(&v, horizontal, height * sign * cx.scale, time);
         match p {
-            _ if cx.motion.reduced => Ok(()),
+            Poke::Settle => play::settle(&v),
+            _ if cx.motion.reduced => play::settle(&v),
+            Poke::Launch(time) => hop(b.bounce_height as f32, time),
+            Poke::Attention if b.attention => hop(10.0, cx.motion.hop().mul_f32(0.8)),
+            Poke::Attention => Ok(()),
+            _ if cx.motion.no_press => Ok(()),
+            Poke::Focus => hop(6.0, cx.motion.hop().mul_f32(0.60)),
+            Poke::Dip => hop(-3.0, cx.motion.hop().mul_f32(0.43)),
             Poke::Down => scale(&v, None, 0.8, cx.motion.feedback(), Duration::ZERO),
             Poke::Up => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
-            Poke::Hop(_) if cx.motion.hop().is_zero() => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
-            // A smaller hop takes less time.
-            Poke::Hop(high) => play::hop(&v, high * up, cx.motion.hop().mul_f32((high / LEAP).sqrt().min(1.0))),
-            Poke::Dip => play::dip(&v, 7.0 * up, cx.motion.bounce()),
         }
     }
     /// The pictures come out one after another, starting at the pointer. `x` is where that is on the page.
     pub fn emerge(&self, cx: &Cx, x: f32, after: Duration) -> Result<()> {
-        let down = if cx.st.cfg.bar.edge == Edge::Bottom { 30.0 } else { -30.0 } * cx.scale;
+        let down = if cx.st.cfg.bar.edge_for(Island::Apps) == Edge::Bottom { 30.0 } else { -30.0 } * cx.scale;
         for l in self.sprites.values().filter(|l| l.sprite.magnify) {
             let Some((_, p)) = &l.pic else { continue };
             let far = (l.sprite.r.cx() - x).abs();
@@ -585,6 +621,9 @@ impl Page {
 
     /// A place gives way under the finger and lights up from there; `None` when it is let go.
     pub fn press(&mut self, cx: &Cx, p: Place, at: Option<(f32, f32)>) -> Result<()> {
+        if cx.motion.no_press || cx.motion.reduced {
+            return Ok(());
+        }
         let k = cx.scale;
         let frame = match p {
             Place::Chrome(_) => self.hover.as_ref(),
@@ -797,6 +836,9 @@ impl Surface {
             glass.over()?;
         }
         glass.style(style, &cx.st.pal)?;
+        if cx.st.cfg.bar.menu_bar() && *what == What::Island(Island::Pill) {
+            glass.show_backing(false)?;
+        }
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
@@ -804,7 +846,7 @@ impl Surface {
         Ok(s)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
-        Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
+        Shape { rect: px(r, cx.scale), radius: views::radius(cx.st, &self.what, r.h) * cx.scale }
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
     pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
@@ -813,6 +855,9 @@ impl Surface {
         let other = self.what != *what;
         if change == views::Change::InPlace && other && !views::flows(&self.what, what) {
             change = views::Change::Page;
+        }
+        if other || dirty == views::topic::ALL {
+            self.glass.show_backing(!(cx.st.cfg.bar.menu_bar() && *what == What::Island(Island::Pill)))?;
         }
         self.what = what.clone();
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
@@ -841,9 +886,15 @@ impl Surface {
                 let (ax, ay) = self.glass.anchor();
                 for v in [&next.root, &next.above] {
                     fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
+                    let pill = matches!(what, What::Island(Island::Pill));
+                    if pill && cx.motion.instant_notch {
+                        continue;
+                    }
                     // It opens up together with the glass.
                     v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
-                    zoom(v, Some(0.95), 1.0, into * 3)?;
+                    let activity = !other && pill && cx.motion.style != smooth_motion::Style::Calm;
+                    let (start, duration) = if activity { (0.88, into * 2) } else { (0.95, into * 3) };
+                    zoom(v, Some(start), 1.0, duration)?;
                 }
             }
             let was = std::mem::replace(&mut self.page, next);
@@ -890,6 +941,18 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn launch_moves_along_the_inward_normal() {
+        for (edge, axis) in [(DockEdge::Bottom, (false, -1.0)), (DockEdge::Left, (true, 1.0)), (DockEdge::Right, (true, -1.0))] {
+            for magnify in [true, false] {
+                for launch in [true, false] {
+                    let b = smooth_core::config::Bar { dock_edge: edge, magnify, launch_bounce: Some(launch), ..Default::default() };
+                    assert_eq!(direction(&b), axis);
+                    assert_eq!(Motion::default().launch_hop(b.launch_bounce.unwrap()).is_zero(), !launch);
+                }
+            }
+        }
+    }
     #[test]
     fn strips_meet_without_sharing_a_pixel() {
         for screen in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {

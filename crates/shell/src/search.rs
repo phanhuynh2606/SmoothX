@@ -38,9 +38,8 @@ fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, scor
 }
 
 pub fn app_hit(st: &State, id: &str, score: i32) -> Hit {
-    let key = st.cfg.bar.icons.get(id).cloned().unwrap_or(id.into());
     let game = id.starts_with("steam:");
-    let mut h = hit(&st.app_name(id), "", IconRef::App(key), if game { tr("Game") } else { tr("App") }, Act::Launch(id.into()), score);
+    let mut h = hit(&st.app_name(id), "", IconRef::App(id.into()), if game { tr("Game") } else { tr("App") }, Act::Launch(id.into()), score);
     h.more = with_app(st, id).concat();
     h
 }
@@ -96,6 +95,9 @@ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
 
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
+    query_hits(st, query, true)
+}
+pub fn query_hits(st: &State, query: &str, web_fallback: bool) -> Vec<Hit> {
     let q = query.trim();
     if q.is_empty() {
         return vec![];
@@ -158,18 +160,34 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some(u) = search::as_url(q) {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
-    let e = st.cfg.search.engine;
-    v.push(hit(q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
+    if web_fallback {
+        let e = st.cfg.search.engine;
+        v.push(hit(q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
+    }
     sort(&mut v);
     v
 }
+pub fn accept_files(st: &mut State, revision: u64, files: &[smooth_platform::files::Hit]) -> bool {
+    if !st.cfg.search.files || st.revision != revision {
+        return false;
+    }
+    let old = st.results.get(st.selected).map(|h| (h.title.clone(), h.icon.clone()));
+    st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
+    st.results.extend(files.iter().map(file_hit));
+    sort(&mut st.results);
+    if let Some((title, icon)) = old {
+        st.selected = st.results.iter().take(crate::views::start::ROWS).position(|h| h.title == title && h.icon == icon).unwrap_or(0);
+    }
+    true
+}
+
 pub fn sort(v: &mut [Hit]) {
     v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
 }
 /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
-pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
-    let mut v = results(st, query);
-    if !v.is_empty() {
+pub fn refresh(st: &State, query: &str, previous: &[Hit], web_fallback: bool) -> Vec<Hit> {
+    let mut v = query_hits(st, query, web_fallback);
+    if st.cfg.search.files && !query.trim().is_empty() {
         v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_))).cloned());
         sort(&mut v);
     }
@@ -184,6 +202,45 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
+    }
+    #[test]
+    fn late_files_from_an_earlier_identical_query_are_discarded() {
+        let mut st = state();
+        st.revision = 3;
+        let files = [smooth_platform::files::Hit { name: "Điện thoại".into(), path: "abc".into(), folder: false }];
+        assert!(!accept_files(&mut st, 1, &files));
+        st.cfg.search.files = false;
+        assert!(!accept_files(&mut st, 3, &files));
+        assert!(st.results.is_empty());
+        st.cfg.search.files = true;
+        assert!(accept_files(&mut st, 3, &files));
+        assert_eq!(st.results[0].title, "Điện thoại");
+    }
+    #[test]
+    fn launchpad_preserves_pins_filters_and_reorders_the_catalog() {
+        use crate::views::start::{apps, grid};
+        let mut st = state();
+        st.cfg.bar.start_pins = Some(vec!["notion".into()]);
+        st.cfg.search.order = vec!["steam".into(), "calculator".into()];
+        assert_eq!(apps(&st), ["notion", "steam", "calculator", "notepad"]);
+        st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("not"));
+        assert_eq!(apps(&st), ["notion", "notepad"]);
+        assert_eq!(st.cfg.bar.start_pins.unwrap(), ["notion"]);
+        let small = crate::ui::Ctx { monitor: 1, w: 640., h: 360., apps: 0 };
+        let large = crate::ui::Ctx { w: 1920., h: 1080., ..small };
+        assert_eq!(grid(small), (4, 1));
+        assert_eq!(grid(large), (9, 6));
+    }
+    #[test]
+    fn selected_app_survives_file_insertion() {
+        let mut st = state();
+        st.results = results(&st, "note");
+        st.selected = st.results.len() - 1;
+        let previous = st.results[st.selected].title.clone();
+        let f = smooth_platform::files::Hit { name: "note.txt".into(), path: "note.txt".into(), folder: false };
+        assert!(accept_files(&mut st, 0, &[f]));
+        assert_eq!(st.results[st.selected].title, previous);
+        assert!(query_hits(&st, "xyz987654321", false).is_empty());
     }
     #[test]
     fn the_obvious_answer_comes_first() {
@@ -255,7 +312,7 @@ mod tests {
         let mut prev = results(&st, "notep");
         prev.push(file_hit(&smooth_platform::files::Hit { name: "notes.txt".into(), path: r"C:\notes.txt".into(), folder: false }));
         st.apps.retain(|a| a.id != "notepad");
-        let after = refresh(&st, "notep", &prev);
+        let after = refresh(&st, "notep", &prev, true);
         assert!(!after.iter().any(|h| matches!(&h.act, Act::Launch(id) if id == "notepad")));
         assert!(after.iter().any(|h| matches!(&h.icon, IconRef::File(p) if p == r"C:\notes.txt")));
     }

@@ -173,6 +173,71 @@ pub fn icon(h: isize) -> Option<Pixels> {
     own.or_else(|| [GCLP_HICON, GCLP_HICONSM].into_iter().find_map(|i| read(of_class(i)))).map(image::trim)
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct MenuItem {
+    pub pid: u32,
+    pub index: i32,
+    pub name: String,
+}
+
+/// Only direct menu children. Re-read the item on invocation instead of retaining a foreign COM object.
+pub fn app_menu(h: isize, invoke: Option<&MenuItem>, deadline: Instant) -> Result<Vec<MenuItem>> {
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    let mut items = vec![];
+    let owner = pid(hwnd(h));
+    let current = || Instant::now() < deadline && foreground() == h && owner != 0 && pid(hwnd(h)) == owner;
+    if !current() {
+        return Ok(items);
+    }
+    unsafe {
+        let ui: IUIAutomation2 = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+        ui.SetConnectionTimeout(120)?;
+        ui.SetTransactionTimeout(120)?;
+        let root = ui.ElementFromHandle(hwnd(h))?;
+        let bar = ui.CreatePropertyCondition(UIA_ControlTypePropertyId, &UIA_MenuBarControlTypeId.0.into())?;
+        let bar = root.FindFirst(TreeScope_Children, &bar)?;
+        let menu = ui.CreatePropertyCondition(UIA_ControlTypePropertyId, &UIA_MenuItemControlTypeId.0.into())?;
+        let children = bar.FindAll(TreeScope_Children, &menu)?;
+        for index in 0..children.Length()?.min(12) {
+            if !current() {
+                break;
+            }
+            if invoke.is_some_and(|i| i.index != index) {
+                continue;
+            }
+            let child = children.GetElement(index)?;
+            if child.CurrentProcessId()? as u32 != owner || !child.CurrentIsEnabled()?.as_bool() || child.CurrentIsOffscreen()?.as_bool() {
+                continue;
+            }
+            let name = child.CurrentName()?.to_string();
+            if name.trim().is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
+                continue;
+            }
+            let expand = child
+                .GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
+                .ok()
+                .filter(|p| p.CurrentExpandCollapseState().is_ok_and(|s| s != ExpandCollapseState_LeafNode));
+            let action = child.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).ok();
+            if expand.is_none() && action.is_none() {
+                continue;
+            }
+            let item = MenuItem { pid: owner, index, name };
+            if let Some(target) = invoke {
+                if target == &item && current() {
+                    if let Some(p) = expand {
+                        p.Expand()?;
+                    } else if let Some(p) = action {
+                        p.Invoke()?;
+                    }
+                }
+                break;
+            }
+            items.push(item);
+        }
+    }
+    Ok(items)
+}
+
 pub fn foreground() -> isize {
     unsafe { id(GetForegroundWindow()) }
 }

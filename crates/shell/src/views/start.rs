@@ -32,7 +32,51 @@ fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 
-pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+pub fn label(mode: Launcher) -> &'static str {
+    match mode {
+        Launcher::Start => tr("Start"),
+        Launcher::Spotlight => "Spotlight",
+        Launcher::Launchpad => "Launchpad",
+    }
+}
+
+pub fn apps(st: &State) -> Vec<String> {
+    let q = st.draft(Field::Search).trim();
+    let matches = |s: &str| q.is_empty() || smooth_core::search::score(q, s).is_some();
+    let pins = pinned(st);
+    let mut ids: Vec<_> = pins.iter().filter(|id| q.is_empty() || matches(&st.app_name(id))).cloned().collect();
+    ids.extend(unpinned(st, &pins).into_iter().filter(|a| matches(&a.name)).map(|a| a.id.clone()));
+    ids
+}
+
+pub fn unpinned<'a>(st: &'a State, pins: &[String]) -> Vec<&'a smooth_platform::apps::App> {
+    let pins: std::collections::HashSet<_> = pins.iter().collect();
+    let mut apps: Vec<_> = st.apps.iter().filter(|a| !pins.contains(&a.id)).collect();
+    if !st.cfg.search.order.is_empty() {
+        let order: std::collections::HashMap<_, _> = st.cfg.search.order.iter().enumerate().map(|(i, id)| (id, i)).collect();
+        apps.sort_by_key(|a| order.get(&a.id).copied().unwrap_or(usize::MAX));
+    }
+    apps
+}
+
+pub fn grid(ctx: Ctx) -> (usize, usize) {
+    let cols = ((ctx.w - 84.) / 124.) as usize;
+    let rows = ((ctx.h - 180.) / TILE) as usize;
+    (cols.clamp(1, 9), rows.clamp(1, 6))
+}
+
+pub fn size(st: &State, ctx: Ctx, mode: Launcher) -> (f32, f32) {
+    if mode == Launcher::Launchpad {
+        let (cols, rows) = grid(ctx);
+        return (cols as f32 * 124. + 2. * PAD, rows as f32 * TILE + 136.);
+    }
+    if mode == Launcher::Spotlight {
+        let rows = match st.results.len() {
+            0 if searching(st) => 2,
+            n => n.min(ROWS),
+        };
+        return (680f32.min(ctx.w - 24.), 2. * PAD + 48. + if rows == 0 { 0. } else { 12. + ROW * rows as f32 });
+    }
     if searching(st) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
@@ -47,12 +91,22 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
 }
 
-pub fn draw(ui: &mut Ui) {
+pub fn draw(ui: &mut Ui, mode: Launcher) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
     let top = a.cut_top(48.0);
-    ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
+    let hint = if mode == Launcher::Start { tr("Search apps, files and the web") } else { label(mode) };
+    ui.field(top, Field::Search, hint, Some(g::SEARCH), 15.0);
     a.cut_top(12.0);
+    if mode == Launcher::Launchpad {
+        return launchpad(ui, a);
+    }
+    if mode == Launcher::Spotlight {
+        if searching(st) {
+            rows(ui, a);
+        }
+        return;
+    }
     if searching(st) {
         return results(ui, a);
     }
@@ -90,12 +144,11 @@ fn recent(st: &State) -> usize {
     }
 }
 
-fn tile(ui: &mut Ui, r: Rect, id: &str) {
+fn tile(ui: &mut Ui, r: Rect, id: &str, grid: bool) {
     let name = ui.st.app_name(id);
     let q = r.inset(4.0, 3.0);
-    ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
-    let key = ui.st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str());
-    ui.picture(&IconRef::App(key.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
+    ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(if grid { Menu::GridApp(id.into()) } else { Menu::StartApp(id.into()) }));
+    ui.picture(&IconRef::App(id.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
     ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
 }
 
@@ -109,7 +162,7 @@ pub fn body(ui: &mut Ui) {
     }
     for row in pins.chunks(COLS) {
         for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-            tile(ui, r, id);
+            tile(ui, r, id, false);
         }
     }
     if recent(st) > 0 {
@@ -131,13 +184,49 @@ pub fn body(ui: &mut Ui) {
     }
     for row in listed(st).chunks(COLS) {
         for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-            tile(ui, r, &app.id);
+            tile(ui, r, &app.id, false);
         }
     }
 }
 
+fn launchpad(ui: &mut Ui, mut a: Rect) {
+    let st = ui.st;
+    let ids = apps(st);
+    if ids.is_empty() {
+        return ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
+    }
+    let (cols, rows) = grid(ui.ctx);
+    let size = cols * rows;
+    let selected = st.selected.min(ids.len() - 1);
+    let page = selected / size;
+    let pages = ids.len().div_ceil(size);
+    let mut foot = a.cut_bottom(32.);
+    for (row, group) in ids[page * size..].chunks(cols).take(rows).enumerate() {
+        for (col, (id, r)) in group.iter().zip(a.cut_top(TILE).columns(cols, 0.)).enumerate() {
+            if row * cols + col == selected % size {
+                ui.out.ring = Some((r.inset(4., 3.), 16.));
+            }
+            tile(ui, r, id, true);
+        }
+    }
+    if pages <= 1 {
+        return;
+    }
+    let count = pages.min(((foot.w - 72.) / 24.).max(1.) as usize);
+    let start = page.saturating_sub(count / 2).min(pages - count);
+    foot = foot.center(72. + count as f32 * 24., 32.);
+    ui.icon_button(foot.cut_left(32.), g::LEFT, tr("Previous"), Act::SelectApp((page + pages - 1) % pages * size));
+    ui.icon_button(foot.cut_right(32.), g::RIGHT, tr("Next"), Act::SelectApp((page + 1) % pages * size));
+    foot.cut_left(4.);
+    for n in start..start + count {
+        let r = foot.cut_left(24.);
+        ui.p.circle(r.cx(), r.cy(), if n == page { 5. } else { 3. }, if n == page { ui.c.accent } else { ui.c.faint });
+        ui.spot(r, &format!("{} / {pages}", n + 1), 10., Act::SelectApp(n * size)).role = Role::Radio(n == page);
+    }
+}
+
 fn results(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
+    let c = ui.c;
     let mut foot = a.cut_bottom(20.0);
     for (key, what) in [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
         let w = ui.p.measure(key, 11.0, 600) + 12.0;
@@ -149,8 +238,14 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.text(what, foot.cut_left(w), 11.5, 400, c.faint);
     }
     a.cut_bottom(12.0);
-    let mut side = a.cut_right(a.w * 0.4);
+    let side = a.cut_right(a.w * 0.4);
     a.cut_right(14.0);
+    rows(ui, a);
+    details(ui, side);
+}
+
+fn rows(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
     if st.results.is_empty() {
         ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
         return;
@@ -161,7 +256,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
         if i == st.selected {
             ui.out.ring = Some((q, 13.0));
         }
-        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 13.0, Act::Result(i));
+        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 13.0, Act::Result(i, st.revision));
         s.role = Role::Radio(i == st.selected);
         s.alt = match (&h.act, &h.icon) {
             (Act::Launch(id), _) => Act::Open(What::Menu(Menu::StartApp(id.clone()))),
@@ -181,6 +276,9 @@ fn results(ui: &mut Ui, mut a: Rect) {
             ui.text(&h.sub, rect(r.x, r.y + 24.0, r.w, 17.0), 11.5, 400, c.dim);
         }
     }
+}
+fn details(ui: &mut Ui, mut side: Rect) {
+    let (st, c) = (ui.st, ui.c);
     let Some(h) = st.results.get(st.selected) else { return };
     ui.card(side);
     side = side.inset(14.0, 16.0);
@@ -194,7 +292,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
     ui.center(&h.title, side.cut_top(24.0), 16.0, 600, c.text);
     ui.center(if h.sub.is_empty() { h.kind } else { &h.sub }, side.cut_top(20.0), 12.0, 400, c.dim);
     side.cut_top(12.0);
-    ui.button(side.cut_top(36.0), None, tr("Open"), Kind::Primary, Act::Result(st.selected));
+    ui.button(side.cut_top(36.0), None, tr("Open"), Kind::Primary, Act::Result(st.selected, st.revision));
     for (gl, l, act) in &h.more {
         if side.h < LINE {
             break;

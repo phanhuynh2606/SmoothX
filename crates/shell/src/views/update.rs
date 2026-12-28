@@ -60,9 +60,14 @@ pub fn draw(ui: &mut Ui) {
     let shown = u.release.as_ref().map_or(own, |r| r.version);
     ui.text(&format!("{} {shown}", smooth_core::APP), rect(head.x, head.y + 1.0, head.w, 25.0), 19.0, 600, c.text);
     let sub = match (&u.stage, newer) {
-        (_, true) => tr("You have {}").replace("{}", &own.to_string()),
+        (Stage::Missing, _) => tr("No matching release").into(),
+        (Stage::RolledBack, _) => tr("Update rolled back").into(),
+        (Stage::Deferred, _) => tr("Update deferred").into(),
+        (Stage::Failed(_), _) => tr("That did not work").into(),
         (Stage::Looking, _) => tr("Looking for a new version…").into(),
-        _ => tr("This is the newest version").into(),
+        (_, true) => tr("You have {}").replace("{}", &own.to_string()),
+        _ if u.release.is_some() => tr("This is the newest version").into(),
+        _ => tr("Look for a new one").into(),
     };
     ui.text(&sub, rect(head.x, head.y + 26.0, head.w, 18.0), 12.5, 400, c.dim);
 

@@ -1,4 +1,4 @@
-//! Things the user keeps: to-dos, own events, screen time. Plain JSON files, written atomically.
+//! Things the user keeps: notes, to-dos, own events, screen time. Plain JSON files, written atomically.
 use crate::date::Date;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -75,6 +75,13 @@ impl KeptTimer {
         let gone = if self.paused { 0 } else { (utc - self.at).max(0) * 1000 };
         Some(self.left - gone).filter(|l| self.total > 0 && *l > 0)
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Memo {
+    pub text: String,
+    /// Last edit, in seconds since 1970.
+    pub at: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

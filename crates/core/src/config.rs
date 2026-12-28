@@ -15,7 +15,14 @@ macro_rules! choice {
     };
 }
 
+choice!(Launcher { Start, Spotlight, Launchpad });
+choice!(
+    #[derive(Hash)]
+    Tile { Wifi, Bluetooth, Sound, Brightness, Power, Focus, Media }
+);
 choice!(Edge { Bottom, Top });
+choice!(DockEdge { Bottom, Left, Right });
+choice!(Indicator { Auto, Dot, Pill, Hidden });
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -50,10 +57,31 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(Glass { Live, Wallpaper, Solid });
+choice!(VisualPreset { SmoothX, MacBookPro, LiquidGlass, Classic, Minimal, Custom });
+choice!(Zone { Right, Left, Center });
+choice!(WidgetIcon { Auto, Star, Hidden });
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WidgetStyle {
+    pub icon: WidgetIcon,
+    pub label: String,
+    pub color: String,
+    pub compact: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Display {
+    pub thickness: Option<u8>,
+    pub zones: BTreeMap<Island, Zone>,
+}
+choice!(Notch { Always, ActiveOnly, Off });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
+choice!(UpdateMode { NotifyOnly, Off, Automatic });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
@@ -101,6 +129,8 @@ pub enum Island {
     Network,
     Ai,
     Github,
+    Developer,
+    Notes,
     ScreenTime,
     Wallpaper,
     Tray,
@@ -118,6 +148,8 @@ impl Island {
         Island::Network,
         Island::Ai,
         Island::Github,
+        Island::Developer,
+        Island::Notes,
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
@@ -132,9 +164,12 @@ impl Island {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub profiles: crate::profiles::Profiles,
     pub general: General,
     pub look: Look,
+    pub themes: crate::themes::Library,
     pub bar: Bar,
+    pub menu: MenuBar,
     pub home: Home,
     pub weather: WeatherCfg,
     pub search: SearchCfg,
@@ -160,8 +195,23 @@ pub struct General {
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
-    /// Ask GitHub for new versions.
-    pub updates: bool,
+    #[serde(deserialize_with = "update_mode")]
+    pub updates: UpdateMode,
+}
+
+/// The old switch only allowed checks. It never gave permission to install.
+fn update_mode<'de, D: serde::Deserializer<'de>>(d: D) -> Result<UpdateMode, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Setting {
+        Mode(UpdateMode),
+        Legacy(bool),
+    }
+    Ok(match Setting::deserialize(d)? {
+        Setting::Mode(mode) => mode,
+        Setting::Legacy(true) => UpdateMode::NotifyOnly,
+        Setting::Legacy(false) => UpdateMode::Off,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -174,6 +224,16 @@ pub struct Look {
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
+    pub text: String,
+    pub bar_scale: u8,
+    pub panel_scale: u8,
+    pub bar_weight: u16,
+    pub panel_weight: u16,
+    pub opacity: u8,
+    pub rim: u8,
+    pub shadow: String,
+    pub spread: u8,
+    pub offset: i8,
     pub style: MotionStyle,
     pub speed: MotionSpeed,
     pub marquee: bool,
@@ -184,6 +244,12 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// Keep the single-bar edge when switching to widgets above and the dock below.
+    pub dual: bool,
+    pub visual_preset: VisualPreset,
+    pub hide_idle_pill: bool,
+    /// Corner radius of resting islands, in device-independent pixels.
+    pub radius: f32,
     pub order: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
@@ -195,7 +261,29 @@ pub struct Bar {
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
+    pub dock_edge: DockEdge,
+    /// Unset inherits the original bar policy.
+    pub dock_hide: Option<Hide>,
+    pub dock_reserve_space: Option<bool>,
+    pub reveal_delay_ms: u16,
+    pub magnify_scale: f32,
+    pub magnify_range: u8,
+    pub show_recent: bool,
+    pub recent: Vec<String>,
+    pub indicator: Indicator,
+    pub active_color: String,
+    pub attention: bool,
+    pub recycle_bin: bool,
     pub magnify: bool,
+    /// None follows the motion style as in 0.6.0.
+    pub launch_bounce: Option<bool>,
+    pub bounce_height: u8,
+    pub bounce_speed: f32,
+    pub max_hops: u8,
+    pub animate_panels: bool,
+    pub animate_content: bool,
+    pub animate_notch: bool,
+    pub press_feedback: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -223,8 +311,112 @@ impl Bar {
 }
 
 impl Bar {
+    pub const RADIUS_MAX: f32 = 24.0;
     pub const ICON_SIZE_MIN: f32 = 16.0;
-    pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const ICON_SIZE_MAX: f32 = 80.0;
+    pub const MAX_DELAY: u16 = 1500;
+    pub const MONO: &'static str = "monochrome";
+
+    pub fn vertical(&self) -> bool {
+        self.dock_edge != DockEdge::Bottom
+    }
+    pub fn dock(&self, edge: Edge) -> bool {
+        self.dual_bar() && edge == Edge::Bottom
+    }
+    pub fn hiding(&self, edge: Edge) -> Hide {
+        if self.dock(edge) {
+            self.dock_hide.unwrap_or(if self.visual_preset == VisualPreset::Minimal { Hide::Covered } else { self.hide })
+        } else {
+            self.hide
+        }
+    }
+    pub fn reserves(&self, edge: Edge) -> bool {
+        self.hiding(edge) == Hide::Never && if self.dock(edge) { self.dock_reserve_space.unwrap_or(self.reserve_space) } else { self.reserve_space }
+    }
+    pub fn remember_closed(&mut self, before: &[crate::tasks::Task], now: &[crate::tasks::Task]) -> bool {
+        if !self.show_recent {
+            return false;
+        }
+        let old = self.recent.clone();
+        for t in before.iter().rev().filter(|t| !t.windows.is_empty() && !t.pinned) {
+            if !now.iter().any(|a| a.id == t.id) && !self.hidden_apps.contains(&t.id) {
+                self.recent.insert(0, t.id.clone());
+            }
+        }
+        self.recent.retain(|id| !now.iter().any(|a| &a.id == id) && !self.hidden_apps.contains(id));
+        self.trim_recent();
+        old != self.recent
+    }
+    fn trim_recent(&mut self) {
+        if !self.show_recent {
+            self.recent.clear();
+        }
+        let mut seen = std::collections::HashSet::new();
+        self.recent.retain(|id| !id.trim().is_empty() && seen.insert(id.clone()));
+        self.recent.truncate(5);
+    }
+
+    // Presets overlay the profile's layout so returning to SmoothX restores it.
+    pub fn dual_bar(&self) -> bool {
+        self.dual || self.menu_bar() || self.vertical()
+    }
+
+    pub fn menu_bar(&self) -> bool {
+        self.visual_preset != VisualPreset::SmoothX
+    }
+
+    pub fn dock_icon(&self) -> f32 {
+        if self.visual_preset == VisualPreset::Minimal {
+            self.icon_size.min(22.)
+        } else {
+            self.icon_size
+        }
+    }
+    pub fn corner_radius(&self) -> f32 {
+        match self.visual_preset {
+            VisualPreset::MacBookPro | VisualPreset::Minimal => 8.0,
+            VisualPreset::Classic => 14.,
+            VisualPreset::LiquidGlass => 21.0,
+            _ => self.radius,
+        }
+    }
+
+    pub fn edges(&self) -> &[Edge] {
+        if self.dual_bar() {
+            Edge::ALL
+        } else {
+            std::slice::from_ref(&self.edge)
+        }
+    }
+
+    pub fn edge_for(&self, island: Island) -> Edge {
+        match island {
+            _ if !self.dual_bar() => self.edge,
+            Island::Apps | Island::ShowDesktop => Edge::Bottom,
+            _ => Edge::Top,
+        }
+    }
+
+    pub fn island_radius(&self, height: f32) -> f32 {
+        self.corner_radius().min(height / 2.0)
+    }
+
+    /// Reorder one row, keeping the other row's slots for a return to a single bar.
+    pub fn order_before(&self, island: Island, next: Option<Island>) -> Vec<Island> {
+        let same = |i| self.edge_for(i) == self.edge_for(island);
+        let mut row = self.order.clone();
+        row.retain(|i| *i != island && same(*i));
+        let at = next.and_then(|k| row.iter().position(|i| *i == k)).unwrap_or(row.len());
+        row.insert(at, island);
+        if !self.dual_bar() {
+            return row;
+        }
+        let mut order = self.order.clone();
+        for (dst, src) in order.iter_mut().filter(|i| same(**i)).zip(row) {
+            *dst = src;
+        }
+        order
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -249,6 +441,10 @@ pub struct WeatherCfg {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchCfg {
+    pub order: Vec<String>,
+    pub button: Launcher,
+    pub win: Launcher,
+    pub shortcut: Launcher,
     pub engine: Engine,
     pub files: bool,
     pub recent: bool,
@@ -302,6 +498,17 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
+impl General {
+    pub fn system_shortcuts(&self) -> bool {
+        self.win_key || self.alt_tab || self.media_keys || self.clips_key
+    }
+    pub fn restore_shortcuts(&mut self) {
+        self.win_key = false;
+        self.alt_tab = false;
+        self.media_keys = false;
+        self.clips_key = false;
+    }
+}
 impl Default for General {
     fn default() -> Self {
         Self {
@@ -316,10 +523,125 @@ impl Default for General {
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
-            updates: true,
+            updates: UpdateMode::default(),
         }
     }
 }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MenuBar {
+    pub control_center: bool,
+    pub tiles: Vec<Tile>,
+    pub thickness: u8,
+    pub margin: Option<u8>,
+    pub radius: Option<u8>,
+    pub notch: Notch,
+    pub width: u16,
+    pub height: u8,
+    pub curve: u8,
+    pub active_app: bool,
+    pub clock: Zone,
+    pub battery: Zone,
+    pub zones: BTreeMap<Island, Zone>,
+    pub widgets: BTreeMap<Island, WidgetStyle>,
+    pub per_monitor: bool,
+    pub displays: BTreeMap<String, Display>,
+    pub music: bool,
+    pub timer: bool,
+    pub volume: bool,
+    pub calendar: bool,
+    pub notifications: bool,
+    pub downloads: bool,
+    pub blur: u8,
+    pub highlight: bool,
+}
+
+impl Default for MenuBar {
+    fn default() -> Self {
+        Self {
+            control_center: false,
+            tiles: Tile::ALL.to_vec(),
+            thickness: 40,
+            margin: None,
+            radius: None,
+            notch: Notch::Always,
+            width: 194,
+            height: 58,
+            curve: 14,
+            active_app: true,
+            clock: Zone::Left,
+            battery: Zone::Right,
+            zones: BTreeMap::new(),
+            widgets: BTreeMap::new(),
+            per_monitor: false,
+            displays: BTreeMap::new(),
+            music: true,
+            timer: true,
+            volume: true,
+            calendar: true,
+            notifications: true,
+            downloads: true,
+            blur: 6,
+            highlight: true,
+        }
+    }
+}
+
+impl MenuBar {
+    pub fn set_zone(&mut self, name: Option<&str>, i: Island, z: Zone) {
+        if let Some(name) = name.filter(|_| self.per_monitor) {
+            self.displays.entry(name.to_owned()).or_default().zones.insert(i, z);
+        } else {
+            self.zones.insert(i, z);
+        }
+    }
+    pub fn zone(&self, i: Island) -> Zone {
+        self.zones.get(&i).copied().unwrap_or(if matches!(i, Island::Status | Island::Tray | Island::Cpu | Island::Memory | Island::Disk | Island::Network) { Zone::Right } else { Zone::Left })
+    }
+    pub fn notch_for(&self, preset: VisualPreset) -> Notch {
+        match preset {
+            VisualPreset::Classic => Notch::Off,
+            VisualPreset::Minimal if self.notch != Notch::Off => Notch::ActiveOnly,
+            _ => self.notch,
+        }
+    }
+    pub fn reserve(&self, screen: f32) -> f32 {
+        if self.notch == Notch::Off {
+            0.0
+        } else {
+            (self.width as f32).max(306.0).min((screen - 320.0).max(0.0))
+        }
+    }
+    pub fn max_margin(&self, screen: f32) -> f32 {
+        ((screen - self.reserve(screen) - 400.0) * 0.5).floor().clamp(0.0, 120.0)
+    }
+    pub fn margin(&self, preset: VisualPreset, screen: f32) -> f32 {
+        if matches!(preset, VisualPreset::Classic | VisualPreset::Minimal) {
+            return 0.;
+        }
+        (self.margin.unwrap_or(if preset == VisualPreset::MacBookPro { 0 } else { 18 }) as f32).min(self.max_margin(screen))
+    }
+    pub fn radius(&self, preset: VisualPreset) -> f32 {
+        if matches!(preset, VisualPreset::Classic | VisualPreset::Minimal) {
+            return 0.;
+        }
+        self.radius.unwrap_or(if preset == VisualPreset::MacBookPro { 0 } else { 21 }) as f32
+    }
+    pub fn top(&self, preset: VisualPreset) -> f32 {
+        if matches!(preset, VisualPreset::MacBookPro | VisualPreset::Classic | VisualPreset::Minimal) {
+            0.0
+        } else {
+            10.0
+        }
+    }
+    pub fn notch_height(&self) -> f32 {
+        self.notch_height_for(self.thickness)
+    }
+    pub fn notch_height_for(&self, thickness: u8) -> f32 {
+        (self.height as f32).max(thickness as f32 + 12.0)
+    }
+}
+
 impl Default for Look {
     fn default() -> Self {
         Self {
@@ -328,6 +650,16 @@ impl Default for Look {
             tint: 0.62,
             accent: String::new(),
             font: String::new(),
+            text: String::new(),
+            bar_scale: 100,
+            panel_scale: 100,
+            bar_weight: 0,
+            panel_weight: 0,
+            opacity: 100,
+            rim: 100,
+            shadow: String::new(),
+            spread: 34,
+            offset: 6,
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
             marquee: true,
@@ -340,6 +672,10 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            dual: false,
+            visual_preset: VisualPreset::default(),
+            hide_idle_pill: false,
+            radius: Self::RADIUS_MAX,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
@@ -347,7 +683,27 @@ impl Default for Bar {
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
+            dock_edge: DockEdge::Bottom,
+            dock_hide: None,
+            dock_reserve_space: None,
+            reveal_delay_ms: 30,
+            magnify_scale: 1.4,
+            magnify_range: 2,
+            show_recent: false,
+            recent: vec![],
+            indicator: Indicator::Auto,
+            active_color: String::new(),
+            attention: true,
+            recycle_bin: false,
             magnify: true,
+            launch_bounce: None,
+            bounce_height: 15,
+            bounce_speed: 1.0,
+            max_hops: 8,
+            animate_panels: true,
+            animate_content: true,
+            animate_notch: true,
+            press_feedback: true,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
@@ -371,7 +727,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { order: Vec::new(), button: Launcher::Start, win: Launcher::Start, shortcut: Launcher::Start, engine: Engine::Google, files: true, recent: true, all_apps: true }
     }
 }
 impl Default for Alerts {
@@ -396,6 +752,14 @@ impl Default for Ai {
     }
 }
 impl Ai {
+    pub fn has_sources(&self) -> bool {
+        self.t3 || self.claude || self.codex || !self.sources.is_empty()
+    }
+
+    /// A read that started before a source was disabled must not put it back on screen.
+    pub fn same_sources(&self, other: &Self) -> bool {
+        self.t3 == other.t3 && self.claude == other.claude && self.codex == other.codex && self.sources == other.sources
+    }
     /// What to show for a limit of which this share, 0–1, is used.
     pub fn shown(&self, used: f32) -> f32 {
         match self.count {
@@ -425,9 +789,12 @@ impl Config {
             toml::Value::Table(good).try_into().unwrap_or_default()
         }
         let mut c = Config {
+            profiles: section(&t, "profiles"),
             general: section(&t, "general"),
             look: section(&t, "look"),
+            themes: section(&t, "themes"),
             bar: section(&t, "bar"),
+            menu: section(&t, "menu"),
             home: section(&t, "home"),
             weather: section(&t, "weather"),
             search: section(&t, "search"),
@@ -439,6 +806,10 @@ impl Config {
         c.repair();
         c
     }
+    pub fn launch_bounce(&self) -> bool {
+        self.bar.launch_bounce.unwrap_or(self.look.style != MotionStyle::Calm)
+    }
+
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
         self.home.notifications || self.alerts.in_pill || self.alerts.codes
@@ -449,13 +820,63 @@ impl Config {
             self.general.language = crate::i18n::AUTO.into();
         }
         let mut seen = std::collections::HashSet::new();
+        let mut tiles = std::collections::HashSet::new();
+        self.menu.tiles.retain(|i| tiles.insert(*i));
         self.bar.order.retain(|i| seen.insert(*i));
         for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        let b = &mut self.bar;
+        b.bounce_height = b.bounce_height.clamp(6, 36);
+        b.max_hops = b.max_hops.clamp(1, 12);
+        b.bounce_speed = if b.bounce_speed.is_finite() { b.bounce_speed.clamp(0.5, 2.0) } else { 1.0 };
+        b.reveal_delay_ms = b.reveal_delay_ms.min(Bar::MAX_DELAY);
+        b.magnify_scale = if b.magnify_scale.is_finite() { b.magnify_scale.clamp(1.0, 2.0) } else { 1.4 };
+        b.magnify_range = b.magnify_range.clamp(1, 5);
+        if Color::parse(&b.active_color).is_none() {
+            b.active_color.clear();
+        }
+        b.trim_recent();
+        let m = &mut self.menu;
+        for d in m.displays.values_mut() {
+            d.thickness = d.thickness.map(|t| t.clamp(32, 52));
+        }
+        for style in m.widgets.values_mut() {
+            if Color::parse(&style.color).is_none() {
+                style.color.clear();
+            }
+            style.label = style.label.trim().chars().filter(|c| !c.is_control()).take(32).collect();
+        }
+        m.thickness = m.thickness.clamp(32, 52);
+        m.margin = m.margin.map(|v| v.min(120));
+        m.radius = m.radius.map(|v| v.min(24));
+        m.width = m.width.clamp(120, 400);
+        m.height = m.height.clamp(46, 90);
+        m.curve = m.curve.min(22);
+        m.blur = m.blur.min(24);
+        let l = &mut self.look;
+        for color in [&mut l.shadow, &mut l.text] {
+            if Color::parse(color).is_none() {
+                color.clear();
+            }
+        }
+        for s in [&mut l.bar_scale, &mut l.panel_scale] {
+            *s = (*s).clamp(85, 115);
+        }
+        for w in [&mut l.bar_weight, &mut l.panel_weight] {
+            if *w != 0 {
+                *w = (*w).clamp(300, 800);
+            }
+        }
+        l.font = l.font.trim().chars().filter(|c| !c.is_control()).take(64).collect();
+        l.opacity = l.opacity.clamp(30, 100);
+        l.rim = l.rim.min(200);
+        l.spread = l.spread.clamp(8, 64);
+        l.offset = l.offset.clamp(-18, 18);
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.bar.radius = if self.bar.radius.is_finite() { self.bar.radius.clamp(0.0, Bar::RADIUS_MAX) } else { Bar::RADIUS_MAX };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -480,6 +901,39 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dragging_an_island_only_changes_its_own_row() {
+        use Island::*;
+        let mut bar = Bar { dual: true, order: vec![Cpu, Apps, Pill, Status, ShowDesktop], ..Bar::default() };
+        assert_eq!(bar.order_before(Cpu, None), [Pill, Apps, Status, Cpu, ShowDesktop]);
+        assert_eq!(bar.order_before(ShowDesktop, Some(Apps)), [Cpu, ShowDesktop, Pill, Status, Apps]);
+        bar.dual = false;
+        assert_eq!(bar.order_before(Cpu, None), [Apps, Pill, Status, ShowDesktop, Cpu]);
+    }
+
+    #[test]
+    fn dual_bar_preserves_the_single_edge_and_roundness() {
+        let mut c = Config::parse("[bar]\nedge = 'top'");
+        assert!(!c.bar.dual);
+        assert_eq!(c.bar.edges(), &[Edge::Top]);
+        assert_eq!(c.bar.island_radius(40.0), 20.0);
+        assert_eq!(c.bar.island_radius(62.0), 24.0);
+        c.bar.dual = true;
+        c.bar.radius = 6.0;
+        let mut bar = Config::parse(&toml::to_string_pretty(&c).unwrap()).bar;
+        assert_eq!(bar.edges().len(), 2);
+        assert_eq!(bar.island_radius(46.0), 6.0);
+        assert_eq!(bar.edge_for(Island::Apps), Edge::Bottom);
+        assert_eq!(bar.edge_for(Island::Pill), Edge::Top);
+        bar.dual = false;
+        assert_eq!(bar.edge_for(Island::Apps), Edge::Top);
+        for (raw, expected) in [("-9", 0.0), ("8", 8.0), ("99.0", 24.0), ("nan", 24.0), ("'bad'", 24.0)] {
+            let bar = Config::parse(&format!("[bar]\ndual = true\nradius = {raw}")).bar;
+            assert!(bar.dual);
+            assert_eq!(bar.radius, expected);
+        }
+    }
+
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");
@@ -521,6 +975,33 @@ mod tests {
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
     }
     #[test]
+    fn changing_ai_visibility_does_not_replace_the_sources() {
+        let a = Ai::default();
+        let mut b = a.clone();
+        b.accounts.insert("codex".into(), Seat::Hidden);
+        assert!(a.same_sources(&b));
+        b.codex = false;
+        assert!(!a.same_sources(&b));
+        b.codex = a.codex;
+        b.sources.push("data.json".into());
+        assert!(!a.same_sources(&b));
+    }
+    #[test]
+    fn update_mode_requires_explicit_opt_in() {
+        let read = |value: &str| Config::parse(&format!("[general]\nupdates = {value}\nname = 'Ola'"));
+        assert_eq!(Config::default().general.updates, UpdateMode::NotifyOnly);
+        assert_eq!(read("false").general.updates, UpdateMode::Off);
+        assert_eq!(Config::parse("[general]\nupdates = false\nsize = 'unknown'").general.updates, UpdateMode::Off);
+        assert_eq!(read("true").general.updates, UpdateMode::NotifyOnly);
+        assert_eq!(read("'unknown'").general.updates, UpdateMode::NotifyOnly);
+        assert_eq!(read("'unknown'").general.name, "Ola");
+        for (value, mode) in [("'off'", UpdateMode::Off), ("'notify-only'", UpdateMode::NotifyOnly), ("'automatic'", UpdateMode::Automatic)] {
+            let c = read(value);
+            assert_eq!(c.general.updates, mode);
+            assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        }
+    }
+    #[test]
     fn languages_round_trip() {
         for lang in ["auto", "en", "pl", "ru"] {
             let c = Config::parse(&format!("[general]\nlanguage = \"{lang}\"\n"));
@@ -537,6 +1018,17 @@ mod tests {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
+    }
+    #[test]
+    fn limits_only_poll_enabled_sources() {
+        let mut c = Config::parse("[ai]\nt3 = false\nclaude = false\ncodex = false");
+        c.switch_profile(crate::profiles::Profile::Developer);
+        assert!(!c.ai.has_sources());
+        c.ai.codex = true;
+        assert!(c.ai.has_sources());
+        c.ai.codex = false;
+        c.ai.sources.push("limits.json".into());
+        assert!(c.ai.has_sources());
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

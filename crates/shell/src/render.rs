@@ -6,12 +6,13 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island};
+use smooth_core::config::{Agents, Bar, Config, DockEdge, Island, VisualPreset};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
+use smooth_core::profiles::{Preset, Profile};
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, Sort, StashKind};
@@ -39,18 +40,129 @@ pub fn run(args: &[String]) -> Result<()> {
         let gfx = Gfx::new()?;
         gfx.shared.set_locale(smooth_core::i18n::tag());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
-        let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        let sample = |wall| {
+            let mut st = demo(!has("light"), wall, val("accent").and_then(Color::parse));
+            if let Some(profile) = val("profile").and_then(|s| Profile::ALL.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))) {
+                st.cfg.switch_profile(profile);
+            }
+            if let Some(preset) = val("preset").and_then(|s| Preset::ALL.into_iter().find(|p| p.name.eq_ignore_ascii_case(s))) {
+                preset.apply(&mut st.cfg.look);
+                st.pal = Palette::new(preset.theme == smooth_core::config::Theme::Dark, Color::parse(preset.accent).unwrap_or(st.accent), preset.tint);
+            }
+            st.preview = val("preview").and_then(|s| VisualPreset::ALL.iter().copied().find(|p| format!("{p:?}").eq_ignore_ascii_case(s)));
+            if let Some(preset) = val("menu").and_then(|s| VisualPreset::ALL.iter().copied().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))) {
+                st.cfg.bar.visual_preset = preset;
+                st.cfg.menu.margin = val("margin").and_then(|s| s.parse().ok());
+                st.cfg.bar.order = vec![Island::Notes, Island::Cpu, Island::Memory, Island::Disk, Island::Network, Island::Status, Island::Pill, Island::Apps];
+                st.cfg.ai.t3 = false;
+                st.cfg.ai.codex = false;
+                st.cfg.ai.claude = false;
+                st.cfg.alerts.agents = Agents::Off;
+                st.code = None;
+                if !has("media") {
+                    st.track = None;
+                }
+                if has("app-menu") {
+                    st.app_menu = ["File", "Edit", "View", "Help"].into_iter().enumerate().map(|(i, name)| os::wins::MenuItem { pid: 1, index: i as i32, name: name.into() }).collect();
+                }
+                st.events.clear();
+                st.own.clear();
+                if has("timer") {
+                    st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true });
+                }
+                if preset == VisualPreset::Custom {
+                    st.cfg.menu.zones.insert(Island::Notes, smooth_core::config::Zone::Center);
+                    st.cfg.menu.zones.insert(Island::Network, smooth_core::config::Zone::Right);
+                    st.cfg.menu.radius = Some(10);
+                    st.cfg.menu.thickness = 46;
+                }
+                st.cfg.repair();
+            }
+            if let Some(edge) = val("dock").and_then(|v| DockEdge::ALL.iter().copied().find(|e| format!("{e:?}").eq_ignore_ascii_case(v))) {
+                let b = &mut st.cfg.bar;
+                b.dock_edge = edge;
+                b.icon_size = val("size").and_then(|v| v.parse().ok()).unwrap_or(42.0);
+                b.recycle_bin = true;
+                b.show_recent = true;
+                b.recent = vec![st.apps[7].id.clone()];
+                st.tasks.truncate(7);
+                st.tasks[5].windows = vec![52];
+                st.attention.insert(61);
+                if !b.order.contains(&Island::ShowDesktop) {
+                    b.order.push(Island::ShowDesktop);
+                }
+                if has("mono") {
+                    b.icons.insert(st.apps[0].id.clone(), Bar::MONO.into());
+                }
+                if let Some(path) = val("custom") {
+                    b.icons.insert(st.apps[1].id.clone(), path.into());
+                }
+                if has("overflow") {
+                    st.tasks.extend((0..40).map(|i| Task { id: format!("App {i}"), windows: vec![100 + i], pinned: false }));
+                }
+                st.cfg.repair();
+            }
+            if has("displays") {
+                st.displays = [(1, "DISPLAY1".into()), (2, "DISPLAY2".into())].into();
+                st.cfg.menu.per_monitor = true;
+                st.cfg.bar.order.retain(|i| matches!(i, Island::Apps | Island::Pill | Island::Notes));
+                st.cfg.bar.all_screens = true;
+                st.cfg.menu.displays.entry("DISPLAY1".into()).or_default().thickness = Some(48);
+            }
+            if has("widgets") {
+                use smooth_core::config::{WidgetIcon, WidgetStyle, Zone};
+                st.cfg.menu.widgets.insert(Island::Notes, WidgetStyle { icon: WidgetIcon::Star, label: "Studio".into(), color: "#facc15".into(), compact: false });
+                st.cfg.menu.widgets.insert(Island::Memory, WidgetStyle { compact: true, color: "#4ade80".into(), ..Default::default() });
+                st.cfg.menu.widgets.insert(Island::Cpu, WidgetStyle { icon: WidgetIcon::Hidden, label: "CPU".into(), color: "#7aa2f7".into(), compact: false });
+                if has("drag") {
+                    st.drop_zone = Some((1, Island::Notes, Zone::Center));
+                }
+            }
+            st.cfg.bar.dual |= has("dual");
+            st.cfg.bar.hide_idle_pill = val("greeting") == Some("off") || st.cfg.bar.menu_bar();
+            if let Some(radius) = val("radius").and_then(|s| s.parse().ok()) {
+                st.cfg.bar.radius = radius;
+                st.cfg.repair();
+            }
+            st
+        };
+        let mut st = sample(val("wall"));
         let name = args.first().map_or("bar", |s| s.as_str());
+        if has("solid") {
+            st.cfg.look.glass = smooth_core::config::Glass::Solid;
+        }
+        if let Some(font) = val("font") {
+            st.cfg.look.font = font.into();
+            gfx.shared.set_family(font);
+        }
+        st.style_palette();
+        if name == "settings-themeeditor" {
+            use smooth_core::themes::{Command, Section, Session};
+            let mut session = Session::new(&st.cfg);
+            session.section = match val("section") {
+                Some("glass") => Section::Glass,
+                Some("colors") => Section::Colors,
+                Some("saved") => Section::Saved,
+                _ => Section::Menu,
+            };
+            if session.section == Section::Saved {
+                for n in ["Hà Nội", "Đà Lạt"] {
+                    session.command(&mut st.cfg, Command::Save, n);
+                }
+            }
+            st.drafts.insert(Field::Font, TextBox::new(&st.cfg.look.font));
+            st.editor = Some(session);
+        }
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
-            let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| *a != "light" && smooth_core::i18n::find(a).is_none() && !a.contains('=')).collect();
+            let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| *a != "light" && *a != "dual" && smooth_core::i18n::find(a).is_none() && !a.contains('=')).collect();
             // Sharp enough to be seen from up close.
             crate::icons::SIZE.store(256, std::sync::atomic::Ordering::Relaxed);
             let picture = |f: &str| val(f).and_then(|p| os::image::load(p, 512).ok()).map(|p| Bitmap::new(p.w, p.h, p.bgra));
             let mut icons = std::collections::HashMap::from([("Notes".to_string(), picture("icon"))]);
             icons.insert(format!("{}{}", crate::icons::FACE, val("face").unwrap_or("")), picture("face"));
             let staged = || {
-                let mut st = demo(!has("light"), None, val("accent").and_then(Color::parse));
+                let mut st = sample(None);
                 st.notes[0].face = val("face").map(|f| smooth_core::toast::Face { path: f.into(), round: true });
                 if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
                     let tint = smooth_core::color::accent(&p.rgba());
@@ -68,7 +180,8 @@ pub fn run(args: &[String]) -> Result<()> {
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
             gfx.shared.cut();
-            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
+            let dimension = |key, default| val(key).and_then(|s| s.parse::<u32>().ok()).unwrap_or(default).clamp(320, 8192) as f32;
+            let (w, h, px) = paint(&gfx, &st, &list, scale, dimension("width", 1920), dimension("height", 1080))?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k, None).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -89,6 +202,49 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
+        "widget-notes" | "note-edit" | "note-delete" => {
+            let now = os::util::now();
+            st.memos = [
+                ("Ghi chú mẫu 1\nCà phê ☕ 東京 1\nĐánh giá thiết kế, độ tương phản và cách xuống dòng tự động khi nội dung dài hơn chiều rộng của khung soạn thảo.", 180),
+                ("Ghi chú mẫu 2\nCà phê ☕ 東京 2", 1200),
+                ("Ghi chú mẫu 3\nCà phê ☕ 東京 3", 7800),
+                ("Ghi chú mẫu 4\nCà phê ☕ 東京 4", 10800),
+                ("Ghi chú mẫu 5\nCà phê ☕ 東京 5", 86400),
+            ]
+            .into_iter()
+            .map(|(text, age)| smooth_core::store::Memo { text: text.into(), at: now - age })
+            .collect();
+            if name == "note-edit" {
+                st.memo_view = MemoView::Write(Some(0));
+                st.drafts.insert(Field::Memo, TextBox::new(&st.memos[0].text));
+                st.field = Some(Field::Memo);
+            } else if name == "note-delete" {
+                st.memo_view = MemoView::Delete(0);
+            }
+            What::Widget(Island::Notes)
+        }
+        "widget-ai" => {
+            st.cfg.alerts.agents = Agents::All;
+            st.agents = Some(vec![agent("Review changes", Phase::Approval), agent("Build desktop", Phase::Working)]);
+            What::Widget(Island::Ai)
+        }
+        "widget-developer" => {
+            use os::developer::Status;
+            use smooth_core::developer::{Project, Tone, Widget};
+            let row = |name: &str, branch: &str, changed, port, online| Status {
+                project: Project { name: name.into(), path: format!(r"C:\Projects\{name}"), port: std::num::NonZeroU16::new(port), git: true },
+                available: true,
+                git: Some((branch.into(), changed)),
+                online,
+            };
+            st.developer.editor = true;
+            st.developer.projects = vec![row("Storefront", "feat/checkout", 7, 5173, true), row("Orders API", "main", 0, 8080, false), row("SmoothX", "feature/widgets", 3, 0, false)];
+            st.developer.widgets = vec![
+                Widget::parse(include_str!("../../../docs/widgets/build.json")).unwrap(),
+                Widget { version: 1, title: "API · p95".into(), value: "126 ms".into(), detail: "localhost · 60 s".into(), tone: Tone::Accent, progress: Some(42) },
+            ];
+            What::Widget(Island::Developer)
+        }
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
@@ -98,14 +254,58 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = Tab::Notes;
             What::Home
         }
-        "start" => What::Start,
+        "launchpad" => {
+            st.selected = 0;
+            let base = st.apps.clone();
+            for i in 1..9 {
+                for mut a in base.clone() {
+                    a.name = format!("{} {i}", a.name);
+                    a.id = format!("{}-{i}", a.id);
+                    st.apps.push(a);
+                }
+            }
+            st.field = Some(Field::Search);
+            What::Start(Launcher::Launchpad)
+        }
+        "spotlight" | "spotlight-calc" | "spotlight-empty" => {
+            st.selected = 0;
+            let q = match name {
+                "spotlight-calc" => "(215+35)*4",
+                "spotlight-empty" => "xyz987654321",
+                _ => "ghi chú",
+            };
+            st.apps[6].name = "Ghi chú · Tiếng Việt".into();
+            st.drafts.insert(Field::Search, TextBox::new(q));
+            st.field = Some(Field::Search);
+            st.results = crate::search::query_hits(st, q, false);
+            What::Start(Launcher::Spotlight)
+        }
+        "start" => What::Start(Launcher::Start),
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);
             st.results = crate::search::results(st, "no");
-            What::Start
+            What::Start(Launcher::Start)
         }
         "code" => What::Code,
+        "settings-themeeditor" => What::Settings(Page::ThemeEditor),
+        "about-current" | "about-new" | "about-missing" | "about-error" | "about-deferred" | "about-rollback" | "about-checking" | "about-download" => {
+            st.update = match name {
+                "about-current" => new_version(false),
+                "about-new" | "about-deferred" | "about-download" => new_version(true),
+                _ => Update::default(),
+            };
+            st.update.stage = match name {
+                "about-missing" => Stage::Missing,
+                "about-error" => Stage::Failed(tr("GitHub does not answer").into()),
+                "about-deferred" => Stage::Deferred,
+                "about-rollback" => Stage::RolledBack,
+                "about-checking" => Stage::Looking,
+                "about-download" => Stage::Fetching(0.46),
+                _ => Stage::Rest,
+            };
+            What::Settings(Page::About)
+        }
         "update" | "updating" | "updated" | "stuck" => {
             st.update = new_version(name != "updated");
             match name {
@@ -156,6 +356,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Windows(id.into())
         }
         "carried" => What::Carried(61),
+        "control" => {
+            st.cfg.menu.control_center = true;
+            What::Quick(Quick::Main)
+        }
         "quick" => What::Quick(Quick::Main),
         "tray-quick" | "tray-pins" | "tray-bar" => {
             for (id, label) in [
@@ -216,7 +420,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {
-                if mode != "music" {
+                if !matches!(mode, "music" | "live") {
                     st.track = None;
                 }
                 let soon = Instant::now() + Duration::from_secs(60);
@@ -226,7 +430,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
-                    "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
+                    "download" => st.update.stage = Stage::Fetching(0.46),
+                    "live" | "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }
                 st.cfg.alerts.agents = Agents::All;
@@ -358,7 +563,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 sprites.push(serde_json::json!({ "key": s.key, "at": four(s.r), "file": name }));
             }
             let view = serde_json::json!({
-                "file": file(""), "at": four(r), "radius": views::radius(&what, r.h), "sprites": sprites,
+                "file": file(""), "at": four(r), "radius": views::radius(&st, &what, r.h), "sprites": sprites,
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
@@ -395,12 +600,25 @@ fn agent(title: &str, phase: Phase) -> Agent {
 }
 
 fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
+    let l = &st.cfg.look;
+    let shadow = Color::parse(&l.shadow).unwrap_or(Color::BLACK);
     for i in (1..=14).rev() {
-        let g = i as f32 * 1.6;
-        p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
+        let g = i as f32 * l.spread as f32 / 21.;
+        p.fill(rect(r.x - g, r.y - g + l.offset as f32, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, shadow.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
     }
-    p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
-    p.stroke(r, radius, 1.0, st.pal.rim);
+    if l.glass == smooth_core::config::Glass::Solid {
+        p.fill(r, radius, st.pal.solid);
+    } else {
+        p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
+    }
+    if l.glass != smooth_core::config::Glass::Solid && st.cfg.bar.menu_bar() && st.cfg.menu.highlight {
+        p.fill_gradient(r, radius, &[(0.0, Color::WHITE.alpha(0.14)), (0.14, Color::WHITE.alpha(0.0))], false);
+    }
+    if st.cfg.bar.menu_bar() {
+        p.stroke(r.inset(0.5, 0.5), radius, 1.0, Color::WHITE.alpha(l.rim as f32 * 0.004));
+    } else {
+        p.stroke(r, radius, 1.0, st.pal.rim);
+    }
 }
 
 /// One view the way the compositor would show it.
@@ -449,11 +667,13 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, width: f32, height: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, monitor: 1, w: width, h: height };
     let (w, h) = match list.first() {
+        None if st.cfg.bar.dual_bar() => (ctx.w, ctx.h),
         None => (1920.0, 130.0),
+        Some(What::Start(Launcher::Spotlight)) => (ctx.w, ctx.h),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
             (s.0 + 80.0, s.1 + 80.0)
@@ -471,18 +691,151 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                    if !(st.cfg.bar.menu_bar() && i == Island::Pill) {
+                        glass(p, st, r, views::radius(st, &what, r.h));
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }
             Some(x) => {
-                let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
-                glass(p, st, r, views::radius(x, r.h));
+                let r = if *x == What::Start(Launcher::Spotlight) { layout::middle(ctx, views::size(st, sh, ctx, x)) } else { rect(40.0, 40.0, w - 80.0, h - 80.0) };
+                glass(p, st, r, views::radius(st, x, r.h));
                 view(p, st, ctx, x, r);
             }
         }
     })?;
     Ok((pw, ph, px))
+}
+
+#[test]
+fn overflow_and_magnified_targets_fit_every_dock_edge() {
+    let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+    let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+    let gfx = Gfx::new().unwrap();
+    let mut st = demo(true, None, None);
+    st.cfg.bar.visual_preset = VisualPreset::LiquidGlass;
+    st.cfg.bar.recycle_bin = true;
+    st.cfg.bar.magnify_scale = 2.0;
+    st.tasks = (0..48).map(|i| Task { id: format!("App {i}"), windows: vec![i + 1], pinned: i < 3 }).collect();
+    for &edge in DockEdge::ALL {
+        st.cfg.bar.dock_edge = edge;
+        for dpi in [1.0, 1.25, 1.5, 2.0] {
+            for icon in [16.0, 42.0, 80.0] {
+                st.cfg.bar.icon_size = icon;
+                let mut ctx = Ctx { apps: 0, monitor: 1, w: 1366.0 / dpi, h: 768.0 / dpi };
+                let row = layout::islands(&st, &gfx.shared, &mut ctx, None);
+                let find = |i| row.iter().find(|r| r.0 == i).unwrap().1;
+                let dock = find(Island::Apps);
+                let desk = find(Island::ShowDesktop);
+                assert!(dock.x >= 0.0 && dock.right() <= ctx.w && dock.bottom() <= ctx.h && dock.y >= find(Island::Status).bottom());
+                assert!(dock.bottom() <= desk.y || dock.right() <= desk.x, "{dock:?} {desk:?}");
+                let mut out = Out::default();
+                gfx.offscreen(1366, 768, dpi, |p| out = view(p, &st, ctx, &What::Island(Island::Apps), dock)).unwrap();
+                assert!(ctx.apps < st.tasks.len());
+                assert_eq!(out.spots.len(), ctx.apps + 3);
+                assert!(matches!(out.spots.last().unwrap().act, Act::RecycleBin));
+                let more = out.spots.iter().find(|s| matches!(s.act, Act::Toggle(What::Widget(Island::Apps)))).unwrap();
+                let panel = layout::above(&st, ctx, more.r.offset(dock.x, dock.y), (444.0, 600.0), 10.0);
+                assert!(panel.x >= 0.0 && panel.right() <= ctx.w && panel.bottom() <= ctx.h);
+                let scale = views::bar::Dock::new(&st.cfg.bar, ctx).scale;
+                for pic in out.sprites.iter().filter(|s| s.magnify) {
+                    let spot = out.spots.iter().find(|s| s.pic.as_ref() == Some(&pic.key)).unwrap();
+                    assert!(spot.r.contains(pic.r.cx(), pic.r.cy()));
+                    assert!((if st.cfg.bar.vertical() { spot.r.h } else { spot.r.w }) >= scale * icon);
+                }
+                let w = What::Widget(Island::Apps);
+                let mut grid = Out::default();
+                gfx.offscreen(500, 500, 1.0, |p| {
+                    let mut ui = Ui::new(p, &st, ctx);
+                    views::body(&mut ui, &w);
+                    grid = ui.out;
+                })
+                .unwrap();
+                assert_eq!(grid.spots.len() + ctx.apps, st.tasks.len());
+                assert!(matches!(&grid.spots.last().unwrap().act,Act::App(id) if id=="App 47"));
+            }
+        }
+    }
+}
+
+#[test]
+fn menu_controls_fit_their_painted_row_and_follow_the_live_source() {
+    let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+    let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+    let gfx = Gfx::new().unwrap();
+    let mut st = demo(true, None, None);
+    st.cfg.bar.visual_preset = VisualPreset::MacBookPro;
+    st.cfg.bar.hide_idle_pill = true;
+    st.cfg.menu.margin = Some(120);
+    st.cfg.bar.order = vec![Island::Notes, Island::Cpu, Island::Memory, Island::Network, Island::Disk, Island::Status, Island::Pill, Island::Apps];
+    let paint_row = |st: &State, w: f32, i: Island| {
+        let mut ctx = Ctx { w, h: 768., monitor: 1, apps: 0 };
+        let r = layout::islands(st, &gfx.shared, &mut ctx, None).into_iter().find(|p| p.0 == i).unwrap().1;
+        let mut out = Out::default();
+        gfx.offscreen(w as u32, 100, 1.0, |p| out = view(p, st, ctx, &What::Island(i), r)).unwrap();
+        for s in &out.spots {
+            assert!(s.r.x >= 0. && s.r.right() <= r.w && s.r.y >= 0. && s.r.bottom() <= r.h, "{} {:?} {:?}", s.label, s.r, r);
+        }
+        out.spots
+    };
+    for w in [1051., 1171., 1366., 1920., 3284.] {
+        for mode in [smooth_core::config::Notch::Off, smooth_core::config::Notch::Always] {
+            st.cfg.menu.notch = mode;
+            let spots = paint_row(&st, w, Island::Status);
+            assert!(spots.iter().any(|s| matches!(s.act, Act::Toggle(What::Home))));
+            assert!(spots.iter().any(|s| matches!(s.act, Act::Toggle(What::Quick(Quick::Main)))));
+            assert!(spots.iter().any(|s| matches!(s.act, Act::Toggle(What::Widget(Island::Notes)))));
+            assert!(spots.iter().any(|s| matches!(s.act, Act::Open(What::Menu(Menu::Bar)))));
+            let center = (w - 240.) / 2.;
+            for (n, s) in spots.iter().enumerate() {
+                assert!((s.r.cx() - center).abs() >= st.cfg.menu.reserve(w) * 0.5 + s.r.w * 0.5);
+                assert!(spots[..n].iter().all(|p| p.r.right() <= s.r.x || s.r.right() <= p.r.x));
+            }
+        }
+    }
+    st.active = 0;
+    let fallback = paint_row(&st, 1051., Island::Status);
+    assert!(fallback.iter().any(|s| s.label == smooth_core::APP && matches!(s.act, Act::Open(What::Menu(Menu::Bar)))));
+    st.owner.insert(0, "mock".into());
+    st.names.insert("mock".into(), "Very long application name ".repeat(24));
+    let long = paint_row(&st, 1051., Island::Status);
+    assert_eq!(fallback.iter().map(|s| s.r).collect::<Vec<_>>(), long.iter().map(|s| s.r).collect::<Vec<_>>());
+    st.cfg.menu.notch = smooth_core::config::Notch::Off;
+    st.cfg.menu.clock = smooth_core::config::Zone::Center;
+    let centered = paint_row(&st, 1051., Island::Status);
+    let clock = centered.iter().find(|s| matches!(s.act, Act::Toggle(What::Home))).unwrap();
+    assert_eq!(clock.r.cx(), (1051. - 240.) * 0.5);
+    st.cfg.menu.notch = smooth_core::config::Notch::ActiveOnly;
+    let until = Instant::now() + Duration::from_secs(120);
+    st.timer = Some(Timer { total: 120, ends: until, paused: None, focus: false });
+    st.cfg.menu.notifications = false;
+    assert_eq!(st.pill(), Pill::Timer);
+    let buttons = paint_row(&st, 1051., Island::Pill);
+    assert!(buttons.iter().any(|s| matches!(s.act, Act::TimerPause)));
+    assert!(buttons.iter().any(|s| matches!(s.act, Act::CycleActivity)));
+    st.cycle_activity();
+    assert_eq!(st.pill(), Pill::Media);
+    assert!(paint_row(&st, 1051., Island::Pill).iter().any(|s| matches!(s.act, Act::Media(_))));
+    st.code = None;
+    st.cfg.menu.notifications = true;
+    st.toast = Some(Toast { note: st.notes[0].clone(), until, to: To::Sender });
+    assert_eq!(st.pill(), Pill::Toast);
+    st.volume_until = Some(until);
+    assert_eq!(st.pill(), Pill::Volume);
+    st.cfg.menu.volume = false;
+    assert_eq!(st.pill(), Pill::Toast);
+    st.toast.as_mut().unwrap().until = Instant::now();
+    assert_eq!(st.pill(), Pill::Media);
+    st.cfg.menu.music = false;
+    assert_eq!(st.pill(), Pill::Timer);
+    st.cfg.menu.timer = false;
+    assert!(matches!(st.pill(), Pill::Next(..)));
+    st.cfg.menu.calendar = false;
+    st.update.stage = Stage::Fetching(0.5);
+    assert_eq!(st.pill(), Pill::Download);
+    st.cfg.menu.downloads = false;
+    assert_eq!(st.pill(), Pill::Idle);
+    assert!(views::bar::greeting(&st).is_none());
 }
 
 /// A made-up day, so that every view has something to show.
@@ -660,11 +1013,14 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         days: (0..7).map(|i| (day.add(i), 6.0 + i as f32, 15.0 + (i % 3) as f32 * 2.0, [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3])).collect(),
     });
     let win = |label: &str, used, left, length| Window { label: label.into(), used, resets_at: utc + left, length };
-    let plan = |id: &str, name: &str, maker: &str, windows, ago| Plan { id: id.into(), name: name.into(), maker: maker.into(), windows, seen: utc - ago, spare: 0 };
+    let plan = |id: &str, name: &str, maker: &str, windows, ago| Plan { id: id.into(), name: name.into(), maker: maker.into(), windows, seen: utc - ago, ..Default::default() };
     st.accounts = vec![
-        plan("claude", "Claude", "Claude", vec![win("", 58.0, 7200, 18000), win("", 34.0, 4 * 86400, 7 * 86400)], 0),
+        plan("claude", "Claude Code", "Claude", vec![win("", 58.0, 7200, 18000), win("", 34.0, 4 * 86400, 7 * 86400)], 0),
         plan("codex", "Codex", "Codex", vec![win("", 81.0, 9000, 18000), win("", 61.0, 2 * 86400, 7 * 86400)], 4000),
     ];
+    st.accounts[0].tokens = Some(12846);
+    st.accounts[0].cost_usd = Some(0.43);
+    st.accounts[1].tokens = Some(78204);
     st.found = crate::jobs::Found { t3: Some(2), claude: true, ..Default::default() };
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
     for d in 0..7 {

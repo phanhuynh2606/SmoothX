@@ -11,7 +11,37 @@ Quit Smooth before using SmoothX as your taskbar. To preview it alongside the Wi
 SmoothX takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
+## Windows 11 in SmoothX 1.0.0
+
+[Try the interactive web demo and read the benchmark table](https://phanhuynh2606.github.io/SmoothX/). The demo runs in your browser. The images below come from the native Windows renderer with sample data.
+
+| Liquid Glass with a focus timer | MacBook Pro with an app menu |
+| --- | --- |
+| ![Liquid Glass](docs/images/native-liquid-glass.png) | ![MacBook Pro](docs/images/native-macbook-pro.png) |
+| **Control Center** | **Spotlight search in Vietnamese** |
+| ![Control Center](docs/images/native-control-center.png) | ![Spotlight](docs/images/native-spotlight.png) |
+| **Launchpad** | **Theme Editor** |
+| ![Launchpad](docs/images/native-launchpad.png) | ![Theme Editor](docs/images/native-theme-editor.png) |
+
+In *Settings → Appearance*, preview **SmoothX** for the original islands or Dual Bar, **MacBook Pro** for a flush Menu Bar, **Liquid Glass** for a floating bar, **Classic** for a continuous bar without a notch, **Minimal** for the clock, essential status and live activities, or **Custom** for your own layout. Apply the preview to switch. A narrow display limits the rendered dimensions while preserving your saved values.
+
+- *Bar* controls widget positions, the notch and its activities, the Dock on the bottom, left or right edge, auto-hide, icon magnification and Control Center. Turn off Control Center to return to Quick Settings.
+- *Start and search* lets you assign Start, Spotlight search or the Launchpad grid separately to the Start button, Win and Win+S. Trial mode leaves Windows shortcuts alone.
+- *Motion* controls Mac-style launch bounce, speed, height and panel transitions. Windows animation preferences take priority. Turn off magnification separately in *Bar*.
+- *Theme editor* previews changes live. Undo, redo or reset a section. Under *Saved themes*, enter a name before saving, duplicating or renaming. Apply writes the changes, Cancel discards them. Themes store visual settings and leave notes, shortcuts and AI permissions alone.
+
+**Windows support.** The active app must expose its menu to UI Automation. Some custom or elevated windows do not. Click the app name for the SmoothX bar menu, or use the app's own menu inside its window. Live Glass uses Windows Composition GaussianBlur, a specular rim, pointer glint and a shadow. The compositor path does not support DisplacementMap, so it uses blurred glass without geometric refraction. Turn off Highlight or adjust blur, rim, opacity, tint and shadow under Glass. Try Wallpaper or Solid on slower GPUs or high-DPI displays. Turning off Windows Transparency effects forces Solid.
+
 ## What it does
+
+**Profiles** in *Settings → General* remember your layout and appearance. Pick *Developer* for a top row with
+widgets and a bottom app dock. *Gaming* starts with quieter notifications, solid panels and calmer motion.
+You can also switch on *Dual Bar* and change the corner radius in *Settings → Bar*, or try the four colour
+presets in *Appearance*. [Hướng dẫn sử dụng bằng tiếng Việt](docs/SMOOTHX-vi.md)
+
+**Developer** opens your project folders, VS Code and local sites. It can show Git changes, test a local
+port and display cards written by your own tools. The [Widget SDK and examples](docs/WIDGETS.md) use local JSON files.
+SmoothX never runs scripts from the widgets folder.
 
 **The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
 activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
@@ -48,6 +78,10 @@ of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on 
 its file is, or uninstalls it.
 
 **Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
+
+**AI dashboard** shows visible accounts, active T3 Code threads and requests awaiting a reply. Codex and Claude Code
+can supply session token totals, and Claude Code can also supply the session cost. A dash means the agent source is
+off or unavailable. Use the arrow on the pill to cycle through live activities, including the progress of an update.
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
@@ -110,7 +144,14 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Build the `main` branch on Windows 11 x64 with [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
+Download `smoothx.exe` and `SHA256SUMS.txt` from the same [release](https://github.com/phanhuynh2606/SmoothX/releases). Compare the hash with the line for `smoothx.exe` before starting it. Stop if the line is absent or the hashes differ.
+
+```powershell
+Get-FileHash .\smoothx.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+```
+
+To build from source, build the `main` branch on Windows 11 x64 with [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
 
 ```powershell
 cargo build --release --locked -p smooth-shell
@@ -123,13 +164,16 @@ After previewing, quit the trial with `smoothx.exe --quit`. Run `smoothx.exe` to
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
 `%LOCALAPPDATA%\SmoothX`; `config.toml` can be edited by hand. They are only deleted if you say so.
 
-**Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
-it. SmoothX is back within a second or two, with the timer still running. If the new version does not start, the old one takes its place
-again. Nothing is installed without that click, and *Settings → About* has a switch to stop looking.
+**Updates** come from [SmoothX releases](https://github.com/phanhuynh2606/SmoothX/releases). Choose a mode in *Settings → About*.
+
+- *Notify Only* is the default. Click the pill to read the release notes, then choose *Update now* to install.
+- *Off* stops background checks. You can still check manually.
+- *Automatic* checks the download and restarts SmoothX when no game or full-screen window is detected.
+  The timer carries over. If the new version fails to start, SmoothX restores the previous one and skips automatic retries of that release.
 
 ## What it costs
 
-These measurements are from upstream Smooth 0.6.0. SmoothX has not been benchmarked separately.
+See [SmoothX 1.0.0 measurements](https://phanhuynh2606.github.io/SmoothX/#compare) for per-process memory, CPU and GPU ranges across layouts and glass modes. The older figures below belong to upstream Smooth 0.6.0 on different hardware.
 
 Upstream used a release build on a Ryzen 7 9800X3D and Radeon RX 7900 XTX running Windows 11 build 26300 in December 2026.
 
@@ -168,7 +212,7 @@ is only read while the home panel, the pill or login codes need it.
 
 ## Limits from anywhere
 
-*Settings → AI limits → Something else* takes the path of a JSON file or an `https://` address. Whatever can write this
+*Settings → AI dashboard → Something else* takes the path of a JSON file or an `https://` address. Whatever can write this
 can put a limit on the bar:
 
 ```json

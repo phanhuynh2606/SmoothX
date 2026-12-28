@@ -2,7 +2,7 @@
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::{Count, Island, Seat};
+use smooth_core::config::{Agents, Count, Island, Seat};
 use smooth_core::date::{Date, DAY};
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
@@ -30,8 +30,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
-            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
+            Island::Ai => (452.0, (PAD * 2.0 + 34.0 + dashboard_height(st).unwrap_or(210.0)).min(max).min(660.0)),
             Island::Github => (400.0, 260.0),
+            Island::Developer => super::developer::size(st, max),
+            Island::Notes => (440.0, max.min(462.0)),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -54,7 +56,8 @@ fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
 
 pub fn draw(ui: &mut Ui, w: &What) {
     let (st, c) = (ui.st, ui.c);
-    let mut a = ui.p.area().inset(PAD, PAD);
+    let pad = if *w == What::Widget(Island::Notes) { super::panel_pad(ui.st) } else { PAD };
+    let mut a = ui.p.area().inset(pad, pad);
     let i = match w {
         What::Weather => return weather(ui, a),
         What::Windows(id) => return app_windows(ui, id),
@@ -130,8 +133,10 @@ pub fn draw(ui: &mut Ui, w: &What) {
             a.cut_top(6.0);
             ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
         }
-        Island::Ai => limits(ui, a),
+        Island::Ai => dashboard(ui, a),
         Island::Github => github(ui, a),
+        Island::Developer => super::developer::draw(ui, a),
+        Island::Notes => super::memos::draw(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
@@ -142,20 +147,10 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.out.body = Some((a, st.wallpapers.len().div_ceil(3) as f32 * 88.0));
         }
         Island::Apps => {
-            let tasks = st.tasks_on(ui.ctx.monitor);
-            let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
-            for (n, t) in rest.iter().enumerate() {
-                let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
-                let name = st.app_name(&t.id);
-                let s = ui.spot(r, &name, 14.0, Act::App(t.id.clone()));
-                s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
-                ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
-                ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
-                if !t.windows.is_empty() {
-                    let col = if st.alert(t) { c.warn } else { c.accent };
-                    ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
-                }
-            }
+            let n = st.tasks_on(ui.ctx.monitor).len().saturating_sub(ui.ctx.apps);
+            let area = ui.p.area().inset(12.0, 12.0);
+            let cols = (area.w / 84.0).floor().max(1.0) as usize;
+            ui.out.body = Some((area, n.div_ceil(cols) as f32 * 86.0));
         }
         _ => {}
     }
@@ -273,29 +268,68 @@ fn trouble(p: &Plan, now: i64) -> Option<String> {
     soon.min_by_key(|s| s.0).map(|(s, w)| format!("{}: {}", window_name(w), tr("at this pace runs out in {}").replace("{}", &span(s))))
 }
 fn plan_height(p: &Plan, now: i64) -> f32 {
-    let lines = trouble(p, now).is_some() as u8 + (p.spare > 0) as u8;
+    let lines = trouble(p, now).is_some() as u8 + (p.spare > 0) as u8 + (p.tokens.is_some() || p.cost_usd.is_some()) as u8;
     26.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE + 10.0
 }
-fn plans_height(st: &State) -> f32 {
-    plans(st).map(|p| plan_height(p, utc(st))).sum()
+const SUMMARY: f32 = 66.0;
+const AGENT: f32 = 56.0;
+fn dashboard_height(st: &State) -> Option<f32> {
+    let accounts = plans(st).map(|p| plan_height(p, utc(st))).sum::<f32>();
+    let rows = st.active_agents().count() as f32 * AGENT;
+    (accounts + rows > 0.0).then_some(SUMMARY + accounts + rows)
 }
 
-fn limits(ui: &mut Ui, mut a: Rect) {
+fn dashboard(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let gear = rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0);
     let what = if st.cfg.ai.count == Count::Left { tr("what is left") } else { tr("what is used") };
-    let w = ui.p.measure(tr("AI limits"), 15.0, 600) + 9.0;
+    let w = ui.p.measure(tr("AI dashboard"), 15.0, 600) + 9.0;
     ui.text(what, rect(a.x + w, a.y + 1.0, a.w - w - 30.0, 24.0), 12.5, 400, ui.c.faint);
-    title(ui, &mut a, tr("AI limits"), "");
+    title(ui, &mut a, tr("AI dashboard"), "");
     ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
     a.cut_top(4.0);
-    if plans(st).next().is_none() {
+    if let Some(height) = dashboard_height(st) {
+        ui.out.body = Some((a, height));
+    } else {
         let foot = a.cut_bottom(36.0);
         ui.empty(a, g::BOLT, tr("No numbers yet"), tr("Choose where they should come from"));
         ui.button(foot, None, tr("Choose sources"), Kind::Normal, Act::Open(What::Settings(Page::Ai)));
-        return;
     }
-    ui.out.body = Some((a, plans_height(st)));
+}
+
+fn dashboard_body(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let agents: Vec<_> = st.active_agents().collect();
+    let waiting = agents.iter().filter(|agent| agent.phase.waits()).count();
+    let mode = st.cfg.alerts.agents;
+    let counts = [
+        (tr("Accounts"), Some(plans(st).count()), c.text),
+        (tr("At work"), (mode == Agents::All && st.agents.is_some()).then_some(agents.len() - waiting), c.accent),
+        (tr("Waiting"), (mode != Agents::Off && st.agents.is_some()).then_some(waiting), if waiting > 0 { c.warn } else { c.text }),
+    ];
+    for (mut r, (label, count, color)) in a.cut_top(SUMMARY - 10.0).columns(3, 8.0).into_iter().zip(counts) {
+        ui.card(r);
+        r = r.inset(12.0, 6.0);
+        ui.text(&count.map_or_else(|| "—".into(), |n| n.to_string()), r.cut_top(24.0), 18.0, 600, color);
+        ui.text(label, r, 11.5, 400, c.dim);
+    }
+    a.cut_top(10.0);
+    for agent in agents {
+        let r = a.cut_top(AGENT - 6.0);
+        a.cut_top(6.0);
+        let color = if agent.phase.waits() { c.warn } else { c.accent };
+        let mut text = r.inset(10.0, 5.0);
+        ui.p.circle(text.cut_left(20.0).x + 5.0, r.cy(), 4.0, color);
+        ui.p.icon(g::RIGHT, text.cut_right(20.0), 12.0, c.dim);
+        ui.text(&agent.title, text.cut_top(21.0), 13.5, 600, c.text);
+        let detail = [doing(agent.phase), &agent.project, "T3 Code"].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        ui.text(&detail, text, 12.0, 400, c.dim);
+        ui.spot(r, &format!("{} · {detail}", agent.title), 12.0, Act::Agent(agent.id.clone()));
+    }
+    for p in plans(st) {
+        let r = a.cut_top(plan_height(p, utc(st)));
+        plan(ui, rect(r.x, r.y, r.w, r.h - 10.0), p);
+    }
 }
 fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let (st, c, now) = (ui.st, ui.c, utc(ui.st));
@@ -318,8 +352,17 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     }
     let w = ui.p.measure(&p.name, 14.0, 600).min(h.w) + 7.0;
     ui.text(&p.name, h.cut_left(w), 14.0, 600, c.text);
-    if p.name != p.maker {
+    if !p.name.starts_with(&p.maker) {
         ui.text(&p.maker, h, 12.0, 400, c.faint);
+    }
+    if p.tokens.is_some() || p.cost_usd.is_some() {
+        let mut line = q.cut_top(LINE);
+        let tokens = p.tokens.map(|n| tr("{} tokens").replace("{}", &n.to_string()));
+        let cost = p.cost_usd.map(|v| if v > 0.0 && v < 0.01 { "<$0.01".into() } else { format!("${v:.2}") });
+        let total = [tokens, cost].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        let width = ui.p.measure(&total, 12.0, 600) + 4.0;
+        ui.right(&total, line.cut_right(width), 12.0, 600, c.accent);
+        ui.text(tr("Session usage"), line, 12.0, 400, c.dim);
     }
     for w in &p.windows {
         let mut l = q.cut_top(LIMIT);
@@ -474,10 +517,12 @@ fn app_windows(ui: &mut Ui, id: &str) {
         let toggle = if p.playing { Button::Pause } else { Button::Play };
         super::home::transport_keys(ui, keys, p.playing, p.can_prev.then(|| cmd(Button::Previous)), p.can_play_pause.then(|| cmd(toggle)), p.can_next.then(|| cmd(Button::Next)));
     }
-    let rows = list.len().div_ceil(4).max(1);
+    let cols = (((area.w - 20.0) / 236.0).floor() as usize).clamp(1, 4);
+    let width = (area.w - 20.0) / cols as f32;
+    let rows = list.len().div_ceil(cols).max(1);
     let step = ((area.h - 20.0) / rows as f32).min(176.0);
     for (n, w) in list.iter().enumerate() {
-        let r = rect(13.0 + (n % 4) as f32 * 236.0, 13.0 + (n / 4) as f32 * step, PREVIEW.0, step - 6.0);
+        let r = rect(13.0 + (n % cols) as f32 * width, 13.0 + (n / cols) as f32 * step, width - 6.0, step - 6.0);
         let on = w.hwnd == st.active;
         if on {
             ui.p.fill(r, 15.0, c.accent.alpha(0.18));
@@ -518,13 +563,33 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
 pub fn body(ui: &mut Ui, w: &What) {
     let st = ui.st;
     let mut a = ui.p.area();
-    if *w == What::Widget(Island::Ai) {
-        let all: Vec<_> = plans(st).cloned().collect();
-        for p in &all {
-            let r = a.cut_top(plan_height(p, utc(st)));
-            plan(ui, rect(r.x, r.y, r.w, r.h - 10.0), p);
+    if *w == What::Widget(Island::Apps) {
+        let c = ui.c;
+        let cols = (a.w / 84.0).floor().max(1.0) as usize;
+        let tasks = st.tasks_on(ui.ctx.monitor);
+        let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
+        for (n, t) in rest.iter().enumerate() {
+            let r = rect((n % cols) as f32 * 84.0, (n / cols) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
+            let name = st.app_name(&t.id);
+            let s = ui.spot(r, &name, 14.0, Act::App(t.id.clone()));
+            s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
+            ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
+            ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
+            if !t.windows.is_empty() {
+                let col = if st.alert(t) { c.warn } else { c.accent };
+                ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
+            }
         }
         return;
+    }
+    if *w == What::Widget(Island::Developer) {
+        return super::developer::body(ui, a);
+    }
+    if *w == What::Widget(Island::Notes) {
+        return super::memos::body(ui, a);
+    }
+    if *w == What::Widget(Island::Ai) {
+        return dashboard_body(ui, a);
     }
     if *w != What::Widget(Island::Wallpaper) {
         return;

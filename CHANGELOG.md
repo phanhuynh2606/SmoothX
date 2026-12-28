@@ -1,9 +1,20 @@
 # Changes
 
-## Unreleased
+## 1.0.0
 
+- Choose SmoothX, MacBook Pro, Liquid Glass, Classic, Minimal or Custom. Preview changes, undo edits and save custom themes in the Theme Editor.
+- Open Control Center, Spotlight or Launchpad, or keep classic Quick Settings and Start.
+- Place the Dock on three edges, adjust launch bounce and choose Menu Bar widgets and notch activities. Edit multiline notes with Ctrl+Enter to save.
+- Live Glass uses blur, rim lighting and a pointer highlight where supported. Windows can force Solid by disabling transparency.
+- Disabled AI sources stay idle. The [web demo and measurements](https://phanhuynh2606.github.io/SmoothX/) include native Windows screenshots with sample data.
+- The update checker now distinguishes missing releases from connection failures and verifies the published checksum list.
 - SmoothX builds as `smoothx.exe` and checks for updates from [its own releases](https://github.com/phanhuynh2606/SmoothX/releases).
 - Settings live in `%LOCALAPPDATA%\SmoothX`. The installer uses a separate Start menu shortcut and startup entry.
+- Added Dual Bar, a 0–24 px corner radius, four colour presets and six profiles. Gaming pauses AI polling while SmoothX steps aside for a game.
+- The pill cycles between live activities, shows download progress and follows the system animation preference.
+- The AI dashboard combines T3 Code threads with account quotas and session usage when reported by Codex or Claude Code.
+- The [Developer panel](docs/WIDGETS.md) opens projects, checks Git and local ports, and displays custom JSON widgets.
+- Settings → About now offers Off, Notify Only (default) and Automatic. Automatic defers during games and full-screen apps and skips releases that rolled back.
 
 The versions below describe [upstream Smooth](https://github.com/fursonek/smooth).
 

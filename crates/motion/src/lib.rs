@@ -140,6 +140,11 @@ pub enum Speed {
     Snappy,
 }
 
+/// Fraction of the cycle, distance from the surface, lateral and normal scale.
+/// Two closely spaced points at the apex keep the landing distinct from the rebound.
+pub const HOP: [(f32, f32, f32, f32); 8] =
+    [(0.0, 0.0, 1.0, 1.0), (0.09, 0.0, 1.055, 0.91), (0.22, 0.76, 0.97, 1.05), (0.36, 1.0, 1.0, 1.0), (0.42, 0.99, 1.0, 1.0), (0.67, 0.0, 1.055, 0.92), (0.81, 0.19, 0.99, 1.02), (1.0, 0.0, 1.0, 1.0)];
+
 /// Every duration and spring in the shell comes from here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Motion {
@@ -147,6 +152,10 @@ pub struct Motion {
     pub speed: Speed,
     /// Windows' "Animation effects" is off: everything arrives at once.
     pub reduced: bool,
+    pub instant_panels: bool,
+    pub instant_content: bool,
+    pub instant_notch: bool,
+    pub no_press: bool,
 }
 
 impl Motion {
@@ -173,21 +182,51 @@ impl Motion {
     }
     /// The pill growing into a panel, an island opening.
     pub fn panel(&self) -> Option<Spring> {
-        self.spring(15.0, 0.78)
+        if self.instant_panels {
+            None
+        } else {
+            self.spring(15.0, 0.78)
+        }
     }
     /// Shrinking back never overshoots: a bounce on the way out reads as a glitch.
     pub fn retreat(&self) -> Option<Spring> {
-        self.spring(19.0, 1.0)
+        if self.instant_panels {
+            None
+        } else {
+            self.spring(19.0, 1.0)
+        }
     }
     /// Selection rings, dragged things finding their place, icon magnification.
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
     }
+    pub fn notch(&self) -> Option<Spring> {
+        if self.instant_notch {
+            None
+        } else {
+            self.spring(20.0, 0.9)
+        }
+    }
+    pub fn panel_time(&self) -> Duration {
+        if self.instant_panels {
+            Duration::ZERO
+        } else {
+            self.popover()
+        }
+    }
     pub fn content_in(&self) -> Duration {
-        self.time(150.0)
+        if self.instant_content {
+            Duration::ZERO
+        } else {
+            self.time(150.0)
+        }
     }
     pub fn content_out(&self) -> Duration {
-        self.time(80.0)
+        if self.instant_content {
+            Duration::ZERO
+        } else {
+            self.time(80.0)
+        }
     }
     pub fn popover(&self) -> Duration {
         self.time(140.0)
@@ -215,10 +254,14 @@ impl Motion {
     }
     /// One hop of an icon, from the ground to the ground.
     pub fn hop(&self) -> Duration {
-        if self.style == Style::Calm {
-            Duration::ZERO
-        } else {
+        self.launch_hop(self.style != Style::Calm)
+    }
+    /// Launch feedback can be enabled separately even in Calm.
+    pub fn launch_hop(&self, enabled: bool) -> Duration {
+        if enabled {
             self.time(520.0)
+        } else {
+            Duration::ZERO
         }
     }
     /// Light spreading from a click.
@@ -291,6 +334,40 @@ mod tests {
         assert!((x - x2).abs() < 1e-3 && (v - v2).abs() < 1e-2 && v > 0.0);
     }
 
+    #[test]
+    fn launch_hop_respects_windows_even_when_explicitly_enabled() {
+        for style in [Style::Calm, Style::Springy] {
+            let mut m = Motion { style, ..Default::default() };
+            assert!(m.launch_hop(false).is_zero());
+            assert!(!m.launch_hop(true).is_zero());
+            assert_eq!(m.hop().is_zero(), style == Style::Calm);
+            m.reduced = true;
+            assert!(m.launch_hop(true).is_zero());
+        }
+    }
+
+    #[test]
+    fn bounce_squashes_hangs_rebounds_and_stops() {
+        assert!(HOP.windows(2).all(|w| w[0].0 < w[1].0));
+        assert!(HOP[1].3 < 1.0 && HOP[1].1 == 0.0);
+        assert_eq!(HOP[3].1, 1.0);
+        assert!(HOP[4].1 > 0.95 && HOP[5].1 == 0.0 && (0.0..0.25).contains(&HOP[6].1));
+        assert_eq!(HOP.last(), Some(&(1.0, 0.0, 1.0, 1.0)));
+    }
+    #[test]
+    fn transitions_do_not_disable_each_other() {
+        let mut m = Motion { instant_panels: true, ..Default::default() };
+        assert!(m.panel().is_none() && m.retreat().is_none() && m.panel_time().is_zero());
+        assert!(m.notch().is_some() && !m.content_in().is_zero());
+        m.instant_panels = false;
+        m.instant_notch = true;
+        m.instant_content = true;
+        m.no_press = true;
+        assert!(m.notch().is_none() && m.content_in().is_zero() && m.content_out().is_zero());
+        assert!(m.panel().is_some() && !m.launch_hop(true).is_zero());
+        m.reduced = true;
+        assert!(m.panel_time().is_zero() && m.launch_hop(true).is_zero());
+    }
     #[test]
     fn reduced_motion_is_instant() {
         let m = Motion { reduced: true, ..Default::default() };

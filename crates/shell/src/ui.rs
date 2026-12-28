@@ -118,6 +118,7 @@ pub struct Spot {
     pub tip: Option<String>,
     /// Can be dragged along the bar.
     pub drag: Option<String>,
+    pub widget: Option<smooth_core::config::Island>,
     /// Something of the stash that can be dragged into other programs.
     pub take: Option<u64>,
     /// The sprite that gives way when this is pressed.
@@ -176,6 +177,7 @@ pub struct Ui<'a, 'p> {
     pub p: &'a mut Painter<'p>,
     pub st: &'a State,
     pub c: Palette,
+    pub bar: bool,
     pub out: Out,
     pub ctx: Ctx,
 }
@@ -199,24 +201,31 @@ pub enum Kind {
 
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
-        Ui { p, st, c: st.pal, out: Out::default(), ctx }
+        Ui { p, st, bar: false, c: st.pal, out: Out::default(), ctx }
+    }
+    fn type_style(&self, size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
+        let l = &self.st.cfg.look;
+        let (scale, w) = if self.bar { (l.bar_scale, l.bar_weight) } else { (l.panel_scale, l.panel_weight) };
+        Self::style(size * scale as f32 / 100., if w == 0 { weight } else { w }, color, align)
     }
     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
         TextStyle { size, weight, align, color, wrap: false }
     }
     pub fn text(&self, s: &str, r: Rect, size: f32, weight: u16, color: Color) {
-        self.p.text(s, r, Self::style(size, weight, color, Align::Left));
+        self.p.text(s, r, self.type_style(size, weight, color, Align::Left));
     }
     pub fn center(&self, s: &str, r: Rect, size: f32, weight: u16, color: Color) {
-        self.p.text(s, r, Self::style(size, weight, color, Align::Center));
+        self.p.text(s, r, self.type_style(size, weight, color, Align::Center));
     }
     pub fn right(&self, s: &str, r: Rect, size: f32, weight: u16, color: Color) {
-        self.p.text(s, r, Self::style(size, weight, color, Align::Right));
+        self.p.text(s, r, self.type_style(size, weight, color, Align::Right));
     }
     /// Wrapped text. Returns its height.
     pub fn para(&self, s: &str, r: Rect, size: f32, color: Color) -> f32 {
-        let h = self.p.shared().measure(s, size, 400, Some(r.w)).1;
-        self.p.text(s, rect(r.x, r.y, r.w, h.min(r.h) + 1.0), TextStyle { size, weight: 400, align: Align::Left, color, wrap: true });
+        let mut style = self.type_style(size, 400, color, Align::Left);
+        style.wrap = true;
+        let h = self.p.shared().measure(s, style.size, style.weight, Some(r.w)).1;
+        self.p.text(s, rect(r.x, r.y, r.w, h.min(r.h) + 1.0), style);
         h
     }
     pub fn card(&self, r: Rect) {
@@ -235,6 +244,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             value: 0.0,
             tip: None,
             drag: None,
+            widget: None,
             take: None,
             pic: None,
         });
@@ -366,7 +376,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
         match i {
             IconRef::Glyph(gl) => self.p.icon(*gl, r, r.h * 0.56, self.c.text),
-            IconRef::App(k) | IconRef::File(k) => match self.st.icon(k) {
+            IconRef::App(k) | IconRef::File(k) => match if matches!(i, IconRef::App(_)) { self.st.app_icon(k) } else { self.st.icon(k) } {
                 Some(b) => self.p.image_fit(&b, r, 1.0),
                 None => letter(self.p, &self.c, &self.st.app_name(k), r),
             },
@@ -404,7 +414,7 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
-        Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Dot(col) => p.fill(r, r.h.min(r.w) / 2.0, *col),
         // Four drops around a point.
         Drawn::Mark => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

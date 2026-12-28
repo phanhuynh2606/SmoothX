@@ -1,4 +1,4 @@
-//! A single-line text field without the drawing. Positions count characters, not bytes.
+//! Text fields without the drawing. Positions count characters, not bytes.
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Preedit {
@@ -29,6 +29,8 @@ pub enum Move {
 }
 
 impl TextBox {
+    pub const LIMIT: usize = 2000;
+
     pub fn new(text: &str) -> Self {
         let n = text.chars().count();
         Self { text: text.into(), caret: n, anchor: n, preedit: None }
@@ -115,9 +117,18 @@ impl TextBox {
         let clean = Self::clean_line(s);
         let (a, b) = self.selection();
         // Nothing that is typed here is longer; a whole log pasted by mistake is.
-        const MOST: usize = 2000;
-        let clean: String = clean.chars().take(MOST.saturating_sub(self.len() - (b - a))).collect();
+        let clean: String = clean.chars().take(Self::LIMIT.saturating_sub(self.len() - (b - a))).collect();
         self.replace(a, b, &clean);
+    }
+    /// Reject an oversized paste in full so a note never loses its tail silently.
+    pub fn insert_lines(&mut self, s: &str) -> bool {
+        let (a, b) = self.selection();
+        let lines = s.replace("\r\n", "\n").replace('\r', "\n");
+        if self.len() - (b - a) + lines.chars().count() > Self::LIMIT {
+            return false;
+        }
+        self.replace(a, b, &lines);
+        true
     }
     fn to(&self, m: Move) -> usize {
         let c: Vec<char> = self.text.chars().collect();
@@ -186,6 +197,17 @@ impl TextBox {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn notes_keep_lines_and_reject_partial_pastes() {
+        let mut t = TextBox::new("Một");
+        assert!(t.insert_lines("\r\n🍀\t2\r"));
+        assert_eq!((t.text.as_str(), t.caret), ("Một\n🍀\t2\n", 8));
+        t.select_all();
+        assert!(!t.insert_lines(&"a".repeat(TextBox::LIMIT + 1)));
+        assert_eq!(t.selected(), "Một\n🍀\t2\n");
+        assert!(t.insert_lines(&"á".repeat(TextBox::LIMIT)));
+        assert!(!t.insert_lines("\n"));
+    }
     #[test]
     fn typing_and_deleting_polish() {
         let mut t = TextBox::default();
