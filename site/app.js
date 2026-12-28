@@ -1,7 +1,7 @@
 const byId = id => document.getElementById(id)
 const desktop = byId('desktop')
 const dock = byId('dock')
-const notch = byId('toggle')
+const notch = byId('lens')
 const live = byId('live')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 let english = false
@@ -23,62 +23,88 @@ function choices(id, values, select) {
   group.firstChild.click()
 }
 
-const playback = byId('playback')
-let remaining = 768
-let timerInterval
-function renderTimer() {
-  const time = Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0')
-  byId('summary').textContent = '◷  ' + time
-  byId('detail').textContent = t('Hẹn giờ · còn ', 'Timer · remaining ') + time
+const timer = byId('timer')
+const pause = byId('pause')
+let seconds, interval
+function renderActivity() {
+  const music = live.selectedIndex === 2
+  const active = live.selectedIndex !== 0
+  timer.hidden = !active
+  desktop.classList.toggle('busy', active)
+  desktop.classList.toggle('playing', !!interval)
+  notch.setAttribute('aria-expanded', active)
+  notch.setAttribute('aria-label', active ? t('Đóng hoạt động', 'Close activity') : t('Bắt đầu hẹn giờ', 'Start timer'))
+  byId('remain').hidden = byId('focusLabel').hidden = music
+  timer.querySelector('svg').toggleAttribute('hidden', music)
+  byId('quick').lastElementChild.setAttribute('aria-pressed', live.selectedIndex === 1)
+  byId('track').hidden = byId('equalizer').hidden = !music
+  pause.setAttribute('aria-label', interval ? t('Tạm dừng', 'Pause') : t('Tiếp tục', 'Resume'))
+  byId('action').setAttribute('d', interval ? 'M8 6v12m8-12v12' : 'M7 5v14l11-7Z')
+  byId('stop').setAttribute('aria-label', t('Kết thúc', 'Stop'))
+  tick()
 }
-
-let elapsed = 80
-let playing = false
-function renderMusic() {
-  const seconds = String(elapsed % 60).padStart(2, '0')
-  byId('detail').textContent = `Daylight · Aurora   0${Math.floor(elapsed / 60)}:${seconds} / 03:45`
-  playback.textContent = playing ? t('Tạm dừng', 'Pause') : t('Phát thử (mô phỏng)', 'Play (simulation)')
+function tick() {
+  if (live.selectedIndex === 2) byId('track').querySelector('progress').value = seconds
+  else byId('remain').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0')
 }
-let musicInterval
-playback.onclick = () => {
-  playing = !playing
-  clearInterval(musicInterval)
-  if (playing) musicInterval = setInterval(() => {
-    elapsed = (elapsed + 1) % 225
-    renderMusic()
+function play(on) {
+  clearInterval(interval)
+  interval = on && setInterval(() => {
+    if (live.selectedIndex === 2) seconds = (seconds + 1) % 225
+    else if (--seconds === 0) return activity(0)
+    tick()
   }, 1000)
-  renderMusic()
+  renderActivity()
 }
+function activity(index) {
+  live.selectedIndex = index
+  seconds = index === 2 ? 80 : 1500
+  play(index !== 0)
+}
+pause.onclick = () => play(!interval)
+byId('stop').onclick = () => {
+  activity(0)
+  live.focus({preventScroll:true})
+}
+byId('startFocus').onclick = () => {
+  activity(1)
+  pause.focus({preventScroll:true})
+}
+notch.onclick = () => activity(live.selectedIndex ? 0 : 1)
+live.onchange = () => activity(live.selectedIndex)
 
-function activity(expanded) {
-  const index = live.selectedIndex
-  byId('summary').textContent = ['●  SmoothX', '', '♫  Daylight'][index]
-  const detail = byId('activity')
-  playback.hidden = index !== 2
-  if (index === 2) renderMusic()
-  else if (index === 1) renderTimer()
-  else byId('detail').textContent = t('Không có hoạt động', 'No activity')
-  detail.hidden = !expanded
-  notch.setAttribute('aria-expanded', expanded)
-}
-notch.onclick = () => activity(byId('activity').hidden)
-live.onchange = () => {
-  if (playing) playback.click()
-  clearInterval(timerInterval)
-  if (live.selectedIndex === 1) {
-    remaining = 768
-    timerInterval = setInterval(() => {
-      remaining--
-      renderTimer()
-      if (!remaining) clearInterval(timerInterval)
-    }, 1000)
+let opener
+function showPanel(id, button) {
+  const current = desktop.querySelector('.pop:not([hidden])')
+  if (current) current.hidden = true
+  if (current?.id === id) id = null
+  for (const trigger of desktop.querySelectorAll('[data-pop]')) {
+    trigger.setAttribute('aria-expanded', trigger.dataset.pop === id)
   }
-  activity(true)
+  if (id) {
+    opener = button
+    byId(id).hidden = false
+    byId(id).querySelector('.close').focus({preventScroll:true})
+  } else if (current) opener.focus({preventScroll:true})
 }
+for (const button of desktop.querySelectorAll('[data-pop], .close')) {
+  button.onclick = () => showPanel(button.dataset.pop, button)
+}
+for (const [i, button] of [...byId('quick').children].entries()) {
+  button.onclick = () => {
+    const enabled = button.getAttribute('aria-pressed') !== 'true'
+    button.setAttribute('aria-pressed', enabled)
+    if (i === 2) activity(enabled ? 1 : 0)
+    else byId('status').children[i].classList.toggle('muted', !enabled)
+  }
+}
+desktop.addEventListener('click', event => {
+  if (!event.target.closest('button,.pop')) showPanel(null)
+})
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
-    if (event.target === playback) notch.focus()
-    activity(false)
+    if (desktop.querySelector('.pop:not([hidden])')) showPanel(null)
+    else if (live.selectedIndex) byId('stop').click()
   }
   const group = event.target.closest('[role=group], #language')
   if (!group || !event.key.startsWith('Arrow')) return
@@ -88,24 +114,52 @@ document.addEventListener('keydown', event => {
   buttons[(buttons.indexOf(event.target) + step + buttons.length) % buttons.length].focus()
 })
 
+const sliders = document.querySelectorAll('#sliders input')
+function adjust(control) {
+  const value = control.value + control.dataset.unit
+  desktop.style.setProperty('--' + control.id, value)
+  control.previousElementSibling.querySelector('output').value = value
+  control.setAttribute('aria-valuetext', value)
+}
+for (const control of sliders) control.oninput = () => adjust(control)
 function settings() {
   const preset = desktop.dataset.preset
   const custom = preset === 'Custom'
   const minimal = preset === 'Minimal'
-  byId('layouts').hidden = byId('compact').hidden = !custom
-  byId('hide').hidden = !(custom || minimal)
+  byId('layouts').hidden = byId('sliders').hidden = !custom
+  byId('hide').hidden = !custom && !minimal
   byId('dual').hidden = preset !== 'SmoothX'
-  desktop.dataset.layout = custom ? ['corners', 'full', 'center'][byId('layout').selectedIndex] : ''
-  desktop.classList.toggle('dual', byId('dual').querySelector('input').checked)
-  dock.classList.toggle('compact', minimal || (custom && byId('compact').querySelector('input').checked))
+  desktop.dataset.layout = custom ? ['corners','rail','cluster'][byId('layout').selectedIndex] :
+    ({'Liquid Glass':'liquid', 'MacBook Pro':'mac', Classic:'rail', Minimal:'minimal', SmoothX:'islands'})[preset]
+  rail.classList.toggle('glass', ['rail','liquid','mac'].includes(desktop.dataset.layout))
+  desktop.classList.toggle('single', preset === 'SmoothX' && !byId('dual').querySelector('input').checked)
   dock.classList.toggle('hide', (minimal || custom) && byId('hide').querySelector('input').checked)
+  for (const control of sliders) {
+    if (custom) adjust(control)
+    else desktop.style.removeProperty('--' + control.id)
+  }
 }
-document.querySelector('.settings').onchange = settings
-choices('presets', ['MacBook Pro', 'Liquid Glass', 'Custom', 'Classic', 'Minimal', 'SmoothX'], value => {
-  desktop.dataset.preset = value
+byId('layout').onchange = () => {
+  const defaults = [[72,18,16,38,40],[88,9,0,34,32],[75,24,16,40,44]]
+  sliders.forEach((control,i) => control.value = defaults[byId('layout').selectedIndex][i])
   settings()
+}
+byId('dual').onchange = byId('hide').onchange = settings
+choices('presets', ['Liquid Glass', 'MacBook Pro', 'Custom', 'Classic', 'Minimal', 'SmoothX'], value => {
+  showPanel(null)
+  desktop.dataset.preset = value
+  byId('hide').querySelector('input').checked = value === 'Minimal'
+  settings()
+  if (value === 'Liquid Glass') refract()
 })
-choices('colors', ['Aurora', 'Glacier', 'Rose', 'Onyx'], value => desktop.dataset.theme = value)
+const palettes = {Aurora:'violet', Glacier:'ice', Rose:'rose', Onyx:'onyx'}
+choices('colors', Object.keys(palettes), value => {
+  if (desktop.dataset.palette !== palettes[value]) {
+    desktop.dataset.palette = palettes[value]
+    wallpaper()
+  }
+})
+activity(0)
 
 const icons = [
  ['Bắt đầu','#59d9ff','#1e6edb','<path d="M6 6H22V22H6zm20 0H42V22H26zM6 26H22V42H6zm20 0H42V42H26z"/>'],
@@ -119,14 +173,16 @@ const icons = [
 ]
 
 const names = ['Start', 'File Explorer', 'Browser', 'VS Code', 'Terminal', 'Photos', 'Notes', 'Settings']
-let selected = 1
+let selected = 3
 function labelIcons() {
   icons.forEach(([vi], index) => {
     const name = t(vi, names[index])
-    dock.children[index].title = name
     dock.children[index].setAttribute('aria-label', name)
     dock.children[index].setAttribute('aria-pressed', index === selected)
-    if (index === selected) byId('title').textContent = name
+    if (index === selected) {
+      byId('title').textContent = name
+      byId('appIcon').src = dock.children[index].firstChild.src
+    }
   })
 }
 
@@ -137,9 +193,11 @@ icons.forEach(([, start, end, art], index) => {
   img.src = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
     <defs><linearGradient id="f" x2="0" y2="1"><stop stop-color="${start}"/><stop offset="1" stop-color="${end}"/></linearGradient></defs>
     <g fill="url(#f)">${art}</g></svg>`)
+  button.className = index > 0 && index < 5 ? 'app live' : 'app'
   button.append(img)
   dock.append(button)
   button.onclick = () => {
+    showPanel(index === 6 ? 'memos' : index === 7 ? 'inspector' : null, button)
     selected = index
     labelIcons()
     if (reduced.matches) return
@@ -246,7 +304,10 @@ function translate() {
   document.documentElement.lang = english ? 'en' : 'vi'
   for (const [el, vi] of translated) el.textContent = t(vi, el.dataset.en)
   labelIcons()
-  activity(!byId('activity').hidden)
+  renderActivity()
+  byId('status').setAttribute('aria-label', t('Hệ thống', 'Control Center'))
+  byId('notesBtn').setAttribute('aria-label', t('Ghi chú', 'Notes'))
+  for (const close of desktop.querySelectorAll('.close')) close.setAttribute('aria-label', t('Đóng', 'Close'))
   compare()
   showRelease()
 }
