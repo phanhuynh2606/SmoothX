@@ -2,9 +2,11 @@
 
 ## 1.0.0
 
-- Choose among six desktop layouts. Preview changes, undo edits and save custom themes in the Theme Editor.
+- Choose SmoothX, MacBook Pro, Liquid Glass, Classic, Minimal or Custom. Preview changes, undo edits and save custom themes in the Theme Editor.
 - Open Control Center, Spotlight or Launchpad, or keep classic Quick Settings and Start.
-- Adjust Dock motion and arrange Menu Bar widgets per screen. Edit multiline notes with Ctrl+Enter to save.
+- Place the Dock on three edges, adjust launch bounce and choose Menu Bar widgets and notch activities. Edit multiline notes with Ctrl+Enter to save.
+- Live Glass uses blur, rim lighting and a pointer highlight where supported. Windows can force Solid by disabling transparency.
+- Disabled AI sources stay idle. The [web demo and measurements](https://phanhuynh2606.github.io/SmoothX/) include native Windows screenshots with sample data.
 - The update checker now distinguishes missing releases from connection failures and verifies the published checksum list.
 - SmoothX builds as `smoothx.exe` and checks for updates from [its own releases](https://github.com/phanhuynh2606/SmoothX/releases).
 - Settings live in `%LOCALAPPDATA%\SmoothX`. The installer uses a separate Start menu shortcut and startup entry.

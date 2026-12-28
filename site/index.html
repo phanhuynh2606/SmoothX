@@ -131,26 +131,59 @@ Get-Content .\SHA256SUMS.txt</pre>
         <h3 data-en="Customize the web demo">Tùy chỉnh demo web</h3>
         <p data-en="Choose Custom to arrange the Menu Bar and adjust Dock size and auto-hide separately. Select Music or Timer to expand the notch. Classic uses a flat activity button.">Chọn Custom để sắp xếp Menu Bar, chỉnh riêng kích thước và tự ẩn Dock. Chọn Nhạc hoặc Hẹn giờ để mở tai thỏ. Classic dùng nút hoạt động phẳng.</p>
         <p data-en="Click an icon for Bounce. Enable reduced motion to disable magnification and bounce. The demo never starts Windows apps.">Bấm icon để thử Bounce. Bật giảm chuyển động để tắt phóng to và nảy. Demo không khởi chạy ứng dụng Windows.</p>
-        <a href="https://github.com/phanhuynh2606/SmoothX/blob/main/docs/SMOOTHX-vi.md" data-en="Native guide (Vietnamese, pending publication) ↗">Hướng dẫn bản native (chờ đăng) ↗</a>
+        <a href="https://github.com/phanhuynh2606/SmoothX/blob/main/docs/SMOOTHX-vi.md" data-en="Native guide (Vietnamese) ↗">Hướng dẫn bản native ↗</a>
       </article>
     </div>
-    <figure class="panel">
-      <img id="preview" alt="" width="300" height="150">
-      <figcaption><h3 data-en="Illustration · Native 1.0.0 screenshots pending">Ảnh minh họa · Chờ ảnh native 1.0.0</h3>
-        <p data-en="The six designs are web previews. Check the release notes for shipped features. Native Live Glass depends on the Windows compositor. App menus require UI Automation support or a fallback. Native animations follow system settings.">Sáu mẫu là bản xem trước trên web. Xem Changelog để biết tính năng đã phát hành. Live Glass native phụ thuộc compositor của Windows. Menu ứng dụng cần hỗ trợ UI Automation hoặc dùng menu dự phòng. Animation native theo cài đặt hệ thống.</p>
-      </figcaption>
-    </figure>
+  </section>
+  <section id="native">
+    <h2 data-en="Native SmoothX 1.0.0 screenshots · sample data">Ảnh chụp native SmoothX 1.0.0 · dữ liệu mẫu</h2>
+    <p data-en="These images come from the Windows 11 renderer. Open any image at full size. The interactive demo above runs in your browser.">Ảnh do bản Windows 11 dựng. Bấm để xem kích thước gốc. Demo tương tác phía trên chạy trong trình duyệt.</p>
+    <div class="gallery">
+      <figure>
+        <a href="images/native-liquid-glass.png"><img loading="lazy" src="images/native-liquid-glass.png" alt="Liquid Glass"></a>
+        <figcaption><strong>Liquid Glass</strong> · <span data-en="Focus timer in the notch">Phiên tập trung trên tai thỏ</span></figcaption>
+      </figure>
+      <figure>
+        <a href="images/native-macbook-pro.png"><img loading="lazy" src="images/native-macbook-pro.png" alt="MacBook Pro"></a>
+        <figcaption><strong>MacBook Pro</strong> · <span data-en="Active app menu">Menu của ứng dụng đang mở</span></figcaption>
+      </figure>
+      <figure>
+        <a href="images/native-control-center.png"><img loading="lazy" src="images/native-control-center.png" alt="Control Center"></a>
+        <figcaption><strong>Control Center</strong> · <span data-en="Sound and connectivity">Âm thanh và kết nối</span></figcaption>
+      </figure>
+      <figure>
+        <a href="images/native-spotlight.png"><img loading="lazy" src="images/native-spotlight.png" alt="Spotlight"></a>
+        <figcaption><strong>Spotlight</strong> · <span data-en="Vietnamese search">Tìm kiếm bằng tiếng Việt</span></figcaption>
+      </figure>
+      <figure>
+        <a href="images/native-launchpad.png"><img loading="lazy" src="images/native-launchpad.png" alt="Launchpad"></a>
+        <figcaption><strong>Launchpad</strong> · <span data-en="App grid">Lưới ứng dụng</span></figcaption>
+      </figure>
+      <figure>
+        <a href="images/native-theme-editor.png"><img loading="lazy" src="images/native-theme-editor.png" alt="Theme Editor"></a>
+        <figcaption><strong>Theme Editor</strong> · <span data-en="Colors and type">Màu sắc và kiểu chữ</span></figcaption>
+      </figure>
+    </div>
   </section>
   <section id="compare">
     <h2 data-en="Compare desktop tools">So sánh công cụ desktop</h2>
     <div class="panel table" tabindex="0" role="region" aria-label="SmoothX · Smooth · Windhawk">
       <table>
-        <thead><tr><th data-en="Product">Sản phẩm</th><th>UI / Presets</th><th data-en="Customization">Tùy chỉnh</th><th data-en="Architecture">Kiến trúc</th><th data-en="Resources">Tài nguyên</th></tr></thead>
+        <thead><tr><th data-en="Product">Sản phẩm</th><th>UI / Presets</th><th data-en="Customization">Tùy chỉnh</th><th data-en="Architecture">Kiến trúc</th></tr></thead>
         <tbody id="results"></tbody>
       </table>
     </div>
-    <p data-en="Measurement plan on the same PC, power profile, resolution and workload. Record versions, widgets and preview mode. Warm up for 15 s, then collect 60 samples at 1 s intervals. Report mean and range for Private Working Set, Private Bytes, CPU and GPU across main + guard, documenting host processes for mods. The historical sample is separate.">Kế hoạch đo trên cùng máy, chế độ nguồn, độ phân giải và tải. Ghi phiên bản, widget và chế độ chạy thử. Làm nóng 15 giây, lấy 60 mẫu cách nhau 1 giây. Báo trung bình và khoảng dao động của Private Working Set, Private Bytes, CPU và GPU cho tiến trình chính + guard, ghi rõ tiến trình host của mod. Mốc cũ được tách riêng.</p>
+    <h3 data-en="Windows 11 measurements">Số đo trên Windows 11</h3>
     <p id="reference"></p>
+    <div class="panel table" tabindex="0" role="region" aria-label="SmoothX benchmark">
+      <table class="metrics">
+        <thead><tr><th data-en="Run">Phiên đo</th><th>Private Working Set (MiB)</th><th>Private Bytes (MiB)</th><th>CPU (%)</th><th>GPU (%)</th></tr></thead>
+        <tbody id="metrics"></tbody>
+      </table>
+    </div>
+    <p data-en="Each cell shows the mean and range of 60 samples taken one second apart after a 15-second warm-up. CPU is normalized across all logical processors. Zero means the counter detected no change at this resolution. GPU is the busiest engine for each PID. A dash means the counter was unavailable.">Mỗi ô ghi trung bình và khoảng nhỏ nhất–lớn nhất của 60 mẫu cách nhau một giây sau 15 giây làm nóng. CPU tính trên toàn bộ luồng logic. Số 0 nghĩa là counter không phát hiện thay đổi ở độ phân giải này. GPU lấy engine bận nhất của từng PID. Dấu gạch ngang chỉ counter không có dữ liệu.</p>
+    <p data-en="The active run included two rounds of interactions followed by rest. Private Bytes peaked at 56.67 MiB and averaged 32.89 MiB over the last 10 seconds.">Lượt tương tác gồm hai vòng thao tác rồi để máy nghỉ. Private Bytes đạt đỉnh 56,67 MiB và trung bình 32,89 MiB trong 10 giây cuối.</p>
+    <p data-en="Smooth and Windhawk were not measured on this machine. SmoothX 0.6.0 was already running with its own desktop settings. Its guard is listed separately. These runs do not isolate the effect of upgrading.">Chưa đo Smooth gốc và Windhawk trên máy này. SmoothX 0.6.0 đã chạy sẵn với cấu hình riêng, tiến trình giám sát được tách dòng. Chênh lệch giữa hai phiên còn phụ thuộc cách chạy và cấu hình.</p>
   </section>
 </main>
 <footer><a href="https://github.com/phanhuynh2606/SmoothX" data-en="Source code ↗">Mã nguồn ↗</a><a href="https://github.com/phanhuynh2606/SmoothX/blob/main/CHANGELOG.md">Changelog ↗</a></footer>

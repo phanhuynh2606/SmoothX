@@ -241,10 +241,20 @@ select { background:#25324a; margin-left:5px }
 #release p { background:#101b30; margin:0; padding:8px 14px; border-radius:16px; overflow-wrap:anywhere }
 .cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px }
 pre { background:#0a1120; padding:15px; border-radius:12px; white-space:pre-wrap; overflow-wrap:anywhere }
-figure { margin:18px 0; gap:30px }
-figure img { max-width:100%; border-radius:14px; object-fit:cover }
+.gallery { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px }
+figure { margin:0; flex-direction:column; gap:10px; text-align:center }
+figure a { width:100%; border:1px solid var(--rim); border-radius:16px; overflow:hidden; background:#101b30 }
+figure img { display:block; width:100%; aspect-ratio:16/10; object-fit:contain }
+figure:nth-child(-n+2) img { aspect-ratio:3/1 }
+figcaption { color:var(--muted) }
+figcaption strong { color:var(--ink) }
+#compare h3 { margin-top:32px }
+.metrics td { white-space:nowrap }
+.metrics td:not(:first-child) { text-align:right }
+.metrics th:not(:first-child) { text-align:right }
+.metrics small { display:block; color:var(--muted) }
 .table { overflow:auto }
-table { border-collapse:collapse; min-width:800px }
+table { border-collapse:collapse; min-width:800px; width:100% }
 td,th { padding:14px; text-align:left; border-bottom:1px solid var(--rim) }
 th { color:var(--accent) }
 @media(min-width:961px) and (max-height:850px) {
@@ -257,7 +267,7 @@ th { color:var(--accent) }
   .tools { justify-content:center }
   #presets { display:grid; grid-template-columns:repeat(3,1fr); width:100% }
   .cards { grid-template-columns:1fr }
-  figure { flex-direction:column }
+  .gallery { grid-template-columns:1fr }
 }
 @media(max-width:620px) {
   nav { display:none }

@@ -83,10 +83,15 @@ pub fn fetch(link: &Link, r: Release, trial: bool, automatic: bool) {
             link.send(Msg::ConfirmUpdate(tx));
             rx.recv().unwrap_or(false)
         };
-        let done = bytes(&link, &r).and_then(|b| replace(&exe(), &b, &r, trial, allowed));
+        let done = install_download(&exe(), bytes(&link, &r), &r, trial, allowed);
         link.send(Msg::Updated(done));
     });
 }
+fn install_download(exe: &Path, download: Result<Vec<u8>, String>, r: &Release, trial: bool, allowed: impl FnOnce() -> bool) -> Result<bool, String> {
+    let bytes = verify_download(download?, r)?;
+    replace(exe, &bytes, r, trial, allowed)
+}
+
 fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
     let mut told = 0;
     let part = |n: usize| {
@@ -103,6 +108,10 @@ fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
         }
         b => b.map_err(|e| e.message())?,
     };
+    Ok(b)
+}
+
+fn verify_download(b: Vec<u8>, r: &Release) -> Result<Vec<u8>, String> {
     if b.len() as u64 != r.size || sha256(&b) != r.sum {
         return Err(tr("What arrived is not what was published").into());
     }
@@ -216,6 +225,22 @@ pub fn hand_over(pid: u32, version: &str, args: &[String]) {
 mod tests {
     use super::*;
     #[test]
+    fn only_a_complete_matching_download_can_be_installed() {
+        let r = Release {
+            version: release::Version(1, 0, 0),
+            size: 3,
+            sum: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into(),
+            url: String::new(),
+            api: String::new(),
+            page: String::new(),
+            notes: vec![],
+        };
+        for bad in [b"ab".as_slice(), b"abd", b"abcd"] {
+            assert!(verify_download(bad.to_vec(), &r).is_err());
+        }
+        assert_eq!(verify_download(b"abc".to_vec(), &r).unwrap(), b"abc");
+    }
+    #[test]
     fn names_of_the_files() {
         let exe = Path::new(r"C:\Some.folder\smoothx.exe");
         assert_eq!(new(exe), Path::new(r"C:\Some.folder\smoothx.new.exe"));
@@ -246,6 +271,11 @@ mod tests {
         let exe = dir.join("smoothx.exe");
         std::fs::write(&exe, "the old one").unwrap();
         let r = Release { version: release::Version(9, 9, 9), notes: vec![], url: String::new(), api: String::new(), size: 0, sum: String::new(), page: String::new() };
+        for failed in [Err("timeout".into()), Ok(b"truncated".to_vec())] {
+            assert!(install_download(&exe, failed, &r, false, || panic!("unverified")).is_err());
+            assert_eq!(std::fs::read_to_string(&exe).unwrap(), "the old one");
+            assert!(!new(&exe).exists() && !old(&exe).exists());
+        }
         assert!(replace(&exe, b"not a program", &r, false, || panic!("not verified")).is_err());
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "the old one");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);

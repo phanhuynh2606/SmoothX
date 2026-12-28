@@ -186,6 +186,12 @@ pub struct Run {
     pub screens: u32,
 }
 
+impl Run {
+    fn replaces_taskbar(self, cfg: &Config) -> bool {
+        !self.trial && cfg.general.replace_taskbar
+    }
+}
+
 pub struct App {
     pub gfx: Rc<Gfx>,
     pub st: State,
@@ -285,6 +291,10 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
 fn bounce_changed(was: &Config, now: &Config) -> bool {
     let key = |c: &Config| (c.profiles.active, c.launch_bounce(), c.bar.bounce_height, c.bar.bounce_speed, c.bar.max_hops, c.bar.attention);
     key(was) != key(now)
+}
+
+fn can_auto_restart(mode: UpdateMode, quitting: bool, game: bool, covered: &[isize]) -> bool {
+    mode == UpdateMode::Automatic && !quitting && !game && covered.is_empty()
 }
 
 fn poll_enabled(c: &Config, game: bool, t: Tick) -> bool {
@@ -723,7 +733,11 @@ impl App {
                 self.look_around();
                 self.after(Tick::Look, 2000);
             }
-            Tick::Cover => taskbar::cover_again(),
+            Tick::Cover => {
+                if self.run.replaces_taskbar(&self.st.cfg) {
+                    taskbar::cover_again();
+                }
+            }
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
                 if self.soft {
@@ -905,14 +919,14 @@ impl App {
             }
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
-                if !self.run.trial {
+                if self.run.replaces_taskbar(&self.st.cfg) {
                     taskbar::cover_again();
+                    self.after(Tick::Cover, 1500);
                 }
                 for s in &mut self.screens {
                     s.forget_strip();
                 }
                 self.reserve();
-                self.after(Tick::Cover, 1500);
             }
             Ev::Strip => {
                 for s in &mut self.screens {
@@ -1159,7 +1173,7 @@ impl App {
                 }
             }
             Msg::Windows(wins::Change::Taskbar) => {
-                if !self.run.trial {
+                if self.run.replaces_taskbar(&st.cfg) {
                     taskbar::cover();
                     self.after(Tick::Cover, 300);
                 }
@@ -1541,15 +1555,14 @@ impl App {
     /// Hide the taskbar, take the keys: whatever the settings say.
     pub fn take_over(&mut self) {
         self.take_keys();
-        let g = &self.st.cfg.general;
-        let on = !self.run.trial;
-        if on && g.replace_taskbar {
+        if self.run.replaces_taskbar(&self.st.cfg) {
             taskbar::hide();
             self.after(Tick::Cover, 500);
             // Better before there is a tray host of ours in between, but not at any price.
             taskbar::finish(Duration::from_millis(300));
             tray::start(self.link.post(Msg::Tray));
-        } else if on {
+        } else if !self.run.trial {
+            self.cancel(Tick::Cover);
             tray::stop();
             taskbar::give_back(Duration::ZERO);
             self.st.tray.clear();
@@ -1560,7 +1573,7 @@ impl App {
     fn reserve(&mut self) {
         let c = &self.st.cfg;
         wins::FOLLOW.store(c.bar.edges().iter().any(|e| c.bar.hiding(*e) == Hide::Covered), Relaxed);
-        let on = c.general.replace_taskbar && !self.run.trial;
+        let on = self.run.replaces_taskbar(c);
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -2321,7 +2334,7 @@ impl App {
         }
     }
     fn can_restart_for_update(&self) -> bool {
-        self.st.cfg.general.updates == UpdateMode::Automatic && !self.quit && !self.game && self.covered.is_empty() && !wins::game_running() && !self.known_game(wins::foreground())
+        can_auto_restart(self.st.cfg.general.updates, self.quit, self.game, &self.covered) && !wins::game_running() && !self.known_game(wins::foreground())
     }
     pub fn fetch_update(&mut self, automatic: bool) {
         if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
@@ -2734,6 +2747,25 @@ mod tests {
         assert_eq!(b.advance(now, d, true, true), None);
         assert_eq!(b.advance(now + d, d, true, true), Some(Poke::Launch(d)));
         assert_eq!(b.advance(now + 2 * d, d, true, true), Some(Poke::Settle));
+    }
+    #[test]
+    fn auto_restart_waits_for_every_screen_and_game() {
+        for mode in [UpdateMode::Automatic, UpdateMode::NotifyOnly, UpdateMode::Off] {
+            assert_eq!(can_auto_restart(mode, false, false, &[]), mode == UpdateMode::Automatic);
+            assert!(!can_auto_restart(mode, false, false, &[2]));
+            assert!(!can_auto_restart(mode, false, true, &[]));
+            assert!(!can_auto_restart(mode, true, false, &[]));
+        }
+    }
+    #[test]
+    fn explorer_restart_and_delayed_cover_respect_trial_and_opt_out() {
+        let mut cfg = Config::default();
+        cfg.general.replace_taskbar = true;
+        let run = Run::default();
+        assert!(run.replaces_taskbar(&cfg));
+        assert!(!Run { trial: true, ..run }.replaces_taskbar(&cfg));
+        cfg.general.replace_taskbar = false;
+        assert!(!run.replaces_taskbar(&cfg));
     }
     #[test]
     fn disabled_ai_never_schedules_or_runs_a_pending_probe() {

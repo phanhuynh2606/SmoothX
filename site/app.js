@@ -223,27 +223,53 @@ dock.onfocusin = event => {
 }
 dock.onfocusout = () => wave(Infinity)
 
-const measurements = {
-  pending: ['Đang cập nhật từ phép đo bản 1.0.0', 'Awaiting 1.0.0 measurements'],
-  rows: [
-    ['SmoothX 1.0.0', ['6 mẫu demo', '6 demo presets'], ['Bố cục, Dock, màu', 'Layout, Dock, colors'], 'Rust · Windows compositor', null],
-    ['Smooth (upstream)', 'Islands', ['Sắp xếp widget', 'Widget order'], 'Rust · Windows compositor', null],
-    ['Windhawk', 'Mac Island & Dock', ['Theo cấu hình mod', 'Mod settings'], ['Mod trong tiến trình host', 'In-process mod'], null]
-  ],
-  reference: ['Tham khảo riêng · SmoothX 0.6.0, thanh kép, 5 ghi chú mẫu, AI tắt', 'Historical only · SmoothX 0.6.0, dual bar, 5 mock notes, AI off'],
-  values: '14.97 MiB Private Working Set / 23.24 MiB Private Bytes'
-}
+const products = [
+  ['SmoothX 1.0.0', ['6 bố cục', '6 layouts'], ['Bố cục, Dock, màu', 'Layout, Dock, colors'], 'Rust · Windows compositor'],
+  ['Smooth (upstream)', 'Islands', ['Sắp xếp widget', 'Widget order'], 'Rust · Windows compositor'],
+  ['Windhawk', 'Mac Island & Dock', ['Theo cấu hình mod', 'Mod settings'], ['Mod trong tiến trình host', 'In-process mod']]
+]
+
+// Per PID. Each metric is [mean, minimum, maximum]. A missing GPU counter is not a zero.
+const measurements = [
+  ["0.6.0 · Desktop", [23.18138, 23.12891, 23.19141], [72.01458, 71.86719, 72.03125], [0.04208, 0.0, 0.235], [0.00014, 0.0, 0.00831]],
+  ["0.6.0 · --watch", [0.46094, 0.46094, 0.46094], [2.20703, 2.20703, 2.20703], [0.0, 0.0, 0.0], null],
+  ["1.0.0 · SmoothX Dual", [12.8873, 12.79297, 12.92969], [21.3707, 21.10938, 21.45312], [0.0, 0.0, 0.0], [0.0005, 0.0, 0.03024]],
+  ["1.0.0 · MacBook Pro", [13.92135, 13.83594, 13.96094], [22.5252, 22.26953, 22.60547], [0.0, 0.0, 0.0], [0.00039, 0.0, 0.02363]],
+  ["1.0.0 · Liquid Glass Live", [13.2334, 12.99609, 14.08594], [21.69622, 21.15234, 23.39844], [0.0, 0.0, 0.0], [0.00061, 0.0, 0.03641]],
+  ["1.0.0 · Liquid Glass Wallpaper", [14.42754, 14.33203, 14.46875], [25.19076, 24.92188, 25.26172], [0.0, 0.0, 0.0], [0.00051, 0.0, 0.0303]],
+  ["1.0.0 · Liquid Glass Solid", [13.52428, 13.06641, 13.76172], [22.82174, 21.14844, 23.66406], [0.0, 0.0, 0.0], [0.0007, 0.0, 0.04198]],
+  [["1.0.0 · Tương tác", "1.0.0 · Active"], [28.77949, 14.69141, 37.14453], [40.91602, 25.14844, 56.67188], [0.18783, 0.0, 4.515], [0.22346, 0.0, 5.72961]]
+]
+
 function compare() {
-  const results = byId('results')
-  results.replaceChildren()
-  for (const row of measurements.rows) {
-    const tr = results.insertRow()
-    for (const cell of row) {
-      const value = cell ?? measurements.pending
-      tr.insertCell().textContent = Array.isArray(value) ? t(...value) : value
-    }
+  const productsBody = byId('results')
+  productsBody.replaceChildren()
+  for (const row of products) {
+    const tr = productsBody.insertRow()
+    for (const cell of row) tr.insertCell().textContent = Array.isArray(cell) ? t(...cell) : cell
   }
-  byId('reference').textContent = t(...measurements.reference) + ' · ' + measurements.values
+  const metrics = byId('metrics')
+  metrics.replaceChildren()
+  for (const [label, ...stats] of measurements) {
+    const tr = metrics.insertRow()
+    tr.insertCell().textContent = Array.isArray(label) ? t(...label) : label
+    stats.forEach((stat, i) => {
+      const cell = tr.insertCell()
+      if (!stat) {
+        cell.textContent = '—'
+        return
+      }
+      const [mean, min, max] = stat.map(n => n.toFixed([2, 2, 3, 4][i]))
+      cell.textContent = mean
+      const range = document.createElement('small')
+      range.textContent = min + '–' + max
+      cell.append(range)
+    })
+  }
+  byId('reference').textContent = t(
+    'Windows 11 Pro 26300 · i5-13600K · RTX 3060 + UHD 770 · Balanced, nguồn AC · một màn hình 1920×1080, 96 DPI (100%). Bản 1.0.0 chạy --try, chỉ đo tiến trình chính với 5 ghi chú mẫu, đồng hồ, trạng thái và Dock. Tắt AI và ẩn lời chào. Các dòng mặc định đo khi rảnh với Live. Lượt tương tác gồm rê Dock, nảy icon, mở bảng và đổi bố cục.',
+    'Windows 11 Pro 26300 · i5-13600K · RTX 3060 + UHD 770 · Balanced on AC · one 1920×1080 screen at 96 DPI (100%). Version 1.0.0 ran with --try, main process only, five sample notes, clock, status and Dock. AI off, greeting hidden. Idle with Live unless indicated. The active run includes Dock sweeps, icon bounce, panels and layout changes.'
+  )
 }
 
 const repo = 'phanhuynh2606/SmoothX'

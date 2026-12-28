@@ -50,6 +50,11 @@ for path in SITE.rglob("*"):
     assert not path.is_symlink(), path
     if path.is_dir():
         continue
+    if path.suffix == ".png":
+        assert path.parent == SITE / "images", path
+        with path.open("rb") as image:
+            assert image.read(8) == b"\x89PNG\r\n\x1a\n", path
+        continue
     assert path.suffix in {".html", ".css", ".js", ".svg"}, path
     content = path.read_text(encoding="utf-8")
     assert not private.search(content), f"Possible private data in {path}"

@@ -88,8 +88,6 @@ function wallpaper(){
  c.putImageData(pixels,0,0)
  rimSource=buf.slice(0,sky.width*Math.min(sky.height,Math.ceil((h*.31+72)*d))*4)
  refract()
- const preview=document.getElementById('preview')
- if (!preview.src) preview.src=sky.toDataURL('image/jpeg',.86)
 }
 // Refract only a narrow band at the rim. The wallpaper is static between theme and size changes.
 const rail=document.querySelector('.top'),lens=document.getElementById('refraction')

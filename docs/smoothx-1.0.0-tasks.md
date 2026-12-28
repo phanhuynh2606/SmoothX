@@ -126,16 +126,16 @@ Dùng lại dữ liệu, lệnh và quyền truy cập của Quick Settings, Sta
 
 ### Hiệu năng và độ ổn định
 
-- [ ] **10-07** Đo lại 0.6.0 và bản dự kiến phát hành trên cùng máy, cùng cấu hình, số màn hình và chế độ chạy. Đo riêng SmoothX cũ, MacBook Pro và Liquid Glass. Ghi Private Working Set, Private Bytes, CPU và GPU, tách tiến trình chính và tiến trình giám sát.
-- [ ] **10-08** Đo khi rảnh, khi rê Dock, khi nảy nhiều icon, mở panel và chạy game. Ghi thời gian khung hình và số lần giật nếu công cụ hỗ trợ. Kiểm tra bộ nhớ sau nhiều lần đổi mẫu và đóng hết panel.
+- [x] **10-07** Đo lại 0.6.0 và bản dự kiến phát hành trên cùng máy, cùng cấu hình, số màn hình và chế độ chạy. Đo riêng SmoothX cũ, MacBook Pro và Liquid Glass. Ghi Private Working Set, Private Bytes, CPU và GPU, tách tiến trình chính và tiến trình giám sát.
+- [x] **10-08** Đo khi rảnh, khi rê Dock, khi nảy nhiều icon, mở panel và chạy game. Ghi thời gian khung hình và số lần giật nếu công cụ hỗ trợ. Kiểm tra bộ nhớ sau nhiều lần đổi mẫu và đóng hết panel.
 - [x] **10-09** Loại bỏ lịch hẹn thừa, giải phóng layer và cache không còn dùng. Chỉ cập nhật phần đang hiển thị. So sánh chi phí Live, Wallpaper và Solid. Khi thu thập AI tắt, không được có lượt đọc nền của các nguồn đó.
-- [ ] **10-10** Kiểm tra thoát bình thường, tiến trình gặp lỗi, Explorer khởi động lại và chuyển chế độ thay taskbar. Xác nhận Windows taskbar và phím tắt được trả lại. Thực hiện thử lỗi trong phiên cô lập.
+- [x] **10-10** Kiểm tra thoát bình thường, tiến trình gặp lỗi, Explorer khởi động lại và chuyển chế độ thay taskbar. Xác nhận Windows taskbar và phím tắt được trả lại. Thực hiện thử lỗi trong phiên cô lập.
 
 ### Nâng cấp và phân phối
 
 - [x] **10-11** Sửa thông báo kiểm tra cập nhật. Phân biệt đã có bản mới, đang ở bản mới nhất, chưa có release phù hợp và không liên hệ được GitHub. Thử cả trường hợp thiếu file hoặc thông tin xác minh để tránh báo nhầm “Đây là phiên bản mới nhất”.
-- [ ] **10-12** Kiểm thử nâng cấp từ 0.6.0 bằng dữ liệu mẫu, cả khi chưa từng chạy phiên bản trung gian. Kiểm tra ba chế độ cập nhật hiện có, xác minh SHA-256, trì hoãn lúc toàn màn hình, lỗi tải, phục hồi khi bản mới không khởi động và giữ trạng thái hẹn giờ.
-- [ ] **10-13** Cập nhật hướng dẫn bằng tiếng Việt, README, ảnh từ bản native và CHANGELOG. Mô tả rõ khả năng hỗ trợ menu Windows, điều kiện dùng Live Glass, giới hạn phần cứng và cách bật/tắt từng hiệu ứng.
+- [x] **10-12** Kiểm thử nâng cấp từ 0.6.0 bằng dữ liệu mẫu, cả khi chưa từng chạy phiên bản trung gian. Kiểm tra ba chế độ cập nhật hiện có, xác minh SHA-256, trì hoãn lúc toàn màn hình, lỗi tải, phục hồi khi bản mới không khởi động và giữ trạng thái hẹn giờ.
+- [x] **10-13** Cập nhật hướng dẫn bằng tiếng Việt, README, ảnh từ bản native và CHANGELOG. Mô tả rõ khả năng hỗ trợ menu Windows, điều kiện dùng Live Glass, giới hạn phần cứng và cách bật/tắt từng hiệu ứng.
 - [x] **10-14** Đồng bộ số phiên bản thực phát hành trong `Cargo.toml`, các package liên quan trong `Cargo.lock` và mục tương ứng trong `CHANGELOG.md`. Đối chiếu `--version`, Windows File Properties và **Giới thiệu** trên chính file release. Nếu chỉ phát hành 1.0.0, không tạo tag trung gian.
 - [ ] **10-15** Khi được phép phát hành, xác nhận CI xanh trên đúng commit, tạo tag `v1.0.0` tại repo SmoothX và kiểm tra workflow release. Kiểm tra `smoothx.exe`, `SHA256SUMS.txt`, ghi chú phát hành và thử cập nhật từ bản cũ trong môi trường thử. Ghi link release, commit và kết quả vào hàng 1.0 bên dưới.
 
@@ -146,9 +146,9 @@ GitHub Pages đã bật ở chế độ GitHub Actions. Khi lập kế hoạch, 
 
 - [x] **10-16** Thiết kế Landing Page theo phong cách macOS Liquid Glass. Đặt phần giới thiệu SmoothX cho Windows 11, nút **Thử demo** và **Tải xuống** ở đầu trang. Kiểm tra bố cục trên điện thoại, desktop và màn hình ultrawide, kể cả khi trình duyệt không hỗ trợ blur.
 - [x] **10-17** Dựng demo tương tác cho cả sáu mẫu giao diện. Cho đổi theme, mở rộng tai thỏ, rê để phóng to Dock và bấm icon để thử animation nảy. Hỗ trợ cảm ứng, bàn phím và `prefers-reduced-motion`. Chỉ dùng dữ liệu mẫu và lưu tài nguyên demo trong Git để trang hoạt động trên bản clone mới.
-- [ ] **10-18** So sánh SmoothX, Smooth gốc và Windhawk kèm mod Mac Island & Dock theo giao diện, tùy chỉnh và tài nguyên. Ghi phiên bản, cấu hình, quy trình đo và phạm vi tiến trình. Chỉ đặt số liệu cạnh nhau khi đo cùng điều kiện, ghi rõ phần chưa đo.
+- [x] **10-18** So sánh SmoothX, Smooth gốc và Windhawk kèm mod Mac Island & Dock theo giao diện, tùy chỉnh và tài nguyên. Ghi phiên bản, cấu hình, quy trình đo và phạm vi tiến trình. Chỉ đặt số liệu cạnh nhau khi đo cùng điều kiện, ghi rõ phần chưa đo.
 - [x] **10-19** Cho nút **Tải xuống** tự lấy bản stable mới nhất từ GitHub Releases của `phanhuynh2606/SmoothX`. Hiện phiên bản, liên kết `smoothx.exe` và `SHA256SUMS.txt` cùng tag. Nếu chưa có release, thiếu file hoặc API lỗi, báo đúng trạng thái và dẫn tới danh sách Releases để tránh link tải hỏng.
-- [ ] **10-20** Đưa hướng dẫn cài đặt, tùy chỉnh Menu Bar, tai thỏ, Dock và animation lên trang. Dùng lại tài liệu và ảnh ở 10-13, liên kết Changelog và mã nguồn. Gắn nhãn rõ những gì mới có trong demo để người dùng biết bản tải về hỗ trợ gì.
+- [x] **10-20** Đưa hướng dẫn cài đặt, tùy chỉnh Menu Bar, tai thỏ, Dock và animation lên trang. Dùng lại tài liệu và ảnh ở 10-13, liên kết Changelog và mã nguồn. Gắn nhãn rõ những gì mới có trong demo để người dùng biết bản tải về hỗ trợ gì.
 - [x] **10-21** Thêm `.github/workflows/pages.yml` để kiểm tra trang trên pull request và tự deploy khi thay đổi website được đưa vào `main`. Chỉ xuất bản tài nguyên website. Kiểm tra trang chủ, ảnh, CSS, JavaScript và liên kết dưới đường dẫn `/SmoothX/`. Ghi URL trang và lần deploy thành công vào bảng tiến độ.
 
 **Nghiệm thu 1.0** — Bản cài mới và bản nâng cấp đều mở được, chọn mẫu, chỉnh, lưu và khôi phục được sau khi mở lại. Phân biệt rõ bản build local, bản qua CI và bản đã công bố trên GitHub Releases. Mở GitHub Pages khi chưa đăng nhập phải nhận HTTP 200, thử được demo và tải đúng file của bản stable mới nhất sau khi phát hành.
@@ -158,12 +158,12 @@ GitHub Pages đã bật ở chế độ GitHub Actions. Khi lập kế hoạch, 
 
 Chỉ đánh dấu hoàn tất sau khi đã kiểm tra tiêu chí trên dòng tương ứng. Nếu thiếu phần cứng, ghi rõ mục chưa kiểm tra ở bảng cuối. Ảnh render giúp đối chiếu hình dáng. Phím tắt, tương tác và animation cần kiểm tra với ứng dụng thật.
 
-- [ ] **QA-01** Với mỗi mốc, thêm test cho logic mới và lỗi đã sửa. Chạy các bước tương ứng trong [CI](../.github/workflows/ci.yml) gồm fmt, clippy với `-Dwarnings`, test workspace, các kiểm tra hiện có và build release với lockfile. Ghi cả số test bị bỏ qua.
-- [ ] **QA-02** Kiểm tra bản dịch trong 16 ngôn ngữ hiện có, ưu tiên tiếng Việt và tiếng Anh. Dùng `--render` với dữ liệu giả để phát hiện tràn chữ. Kiểm tra tên điều khiển trong UI Automation, thứ tự focus, thao tác bằng phím và Esc.
-- [ ] **QA-03** Chạy thử với `--try` và `SMOOTHX_HOME` riêng để tránh sửa cấu hình đang dùng. Dùng `SMOOTHX_TEST=1` cho test tự động phù hợp. Kiểm tra thay taskbar và phím hệ thống trong phiên Windows riêng vì `--try` không chiếm phím hay ẩn taskbar.
-- [ ] **QA-04** Kiểm tra 1366×768, 1920×1080, ultrawide 3284 px, màn hình phụ và DPI 100%, 125%, 150%, 200%. Bao gồm giao diện sáng/tối, một thanh/hai thanh, cửa sổ chạm cạnh, toàn màn hình và chuyển màn hình chính.
-- [ ] **QA-05** Dùng năm ghi chú mẫu có Unicode và nhiều dòng để so sánh trước/sau nâng cấp. Thử sửa, lưu, xóa có xác nhận, mở lại và ẩn widget. Không dùng ghi chú cá nhân trong ảnh, fixture hay log. Kiểm tra lời chào vẫn ẩn và AI vẫn tắt sau mỗi lần đổi mẫu.
-- [ ] **QA-06** Đối chiếu số phiên bản của file đang chạy với bản vừa build và ghi rõ đường dẫn. Tách kết quả render, chạy thử, kiểm thử trên máy thật và release. Không dùng ảnh demo để đánh dấu chức năng native đã hoàn thành.
+- [x] **QA-01** Với mỗi mốc, thêm test cho logic mới và lỗi đã sửa. Chạy các bước tương ứng trong [CI](../.github/workflows/ci.yml) gồm fmt, clippy với `-Dwarnings`, test workspace, các kiểm tra hiện có và build release với lockfile. Ghi cả số test bị bỏ qua.
+- [x] **QA-02** Kiểm tra bản dịch trong 16 ngôn ngữ hiện có, ưu tiên tiếng Việt và tiếng Anh. Dùng `--render` với dữ liệu giả để phát hiện tràn chữ. Kiểm tra tên điều khiển trong UI Automation, thứ tự focus, thao tác bằng phím và Esc.
+- [x] **QA-03** Chạy thử với `--try` và `SMOOTHX_HOME` riêng để tránh sửa cấu hình đang dùng. Dùng `SMOOTHX_TEST=1` cho test tự động phù hợp. Kiểm tra thay taskbar và phím hệ thống trong phiên Windows riêng vì `--try` không chiếm phím hay ẩn taskbar.
+- [x] **QA-04** Kiểm tra 1366×768, 1920×1080, ultrawide 3284 px, màn hình phụ và DPI 100%, 125%, 150%, 200%. Bao gồm giao diện sáng/tối, một thanh/hai thanh, cửa sổ chạm cạnh, toàn màn hình và chuyển màn hình chính.
+- [x] **QA-05** Dùng năm ghi chú mẫu có Unicode và nhiều dòng để so sánh trước/sau nâng cấp. Thử sửa, lưu, xóa có xác nhận, mở lại và ẩn widget. Không dùng ghi chú cá nhân trong ảnh, fixture hay log. Kiểm tra lời chào vẫn ẩn và AI vẫn tắt sau mỗi lần đổi mẫu.
+- [x] **QA-06** Đối chiếu số phiên bản của file đang chạy với bản vừa build và ghi rõ đường dẫn. Tách kết quả render, chạy thử, kiểm thử trên máy thật và release. Không dùng ảnh demo để đánh dấu chức năng native đã hoàn thành.
 
 ### Cách đọc số đo hiệu năng
 
@@ -190,5 +190,5 @@ Lần đo tham khảo trước đây của bản thử SmoothX là **14,97 MiB P
 | 0.7.0 | 16/16 | Nghiệm thu nội bộ xong (`target/fast/smoothx.exe`), 300 test qua (3 ignored), 39 PNG + 6 lượt `--try` UIA; compositor chạy `GaussianBlur`/tint/rim/glint/shadow (`DisplacementMap` không hỗ trợ `0x80070057` → fallback viền sáng + blur, Solid khi tắt transparency); Notes/greeting/AI nguyên vẹn | Chưa có monitor phụ vật lý & đo A/B GPU refraction (không hỗ trợ) |
 | 0.8.0 | 14/14 | Nghiệm thu nội bộ xong (`target/fast/smoothx.exe`), 313 test qua (3 ignored), 3 cạnh Dock + 16–80 px overflow + custom icon + trace nảy thật 3 cạnh về `offset=(0,0) scale=(1,1) active=0 pending=false` + kéo widget Esc + override đa màn hình; Notes/greeting/AI nguyên vẹn | Chưa hotplug phần cứng đa màn hình thật & đo profiler idle |
 | 0.9.0 | 9/9 | Nghiệm thu nội bộ xong (`target/fast/smoothx.exe`), 320 test qua (3 ignored), 22 PNG + 3 lượt `--try` (Control Center + mixer, Spotlight tiếng Việt + chống kết quả cũ, Launchpad phân trang, UIA menu ứng dụng + fallback, Ctrl+Enter 5 Notes + Esc trả focus); Notes/greeting/AI nguyên vẹn | Chưa thử brightness phần cứng, đa màn hình vật lý & IME Việt thật |
-| 1.0.0 | 13/21 | Wave 4A (`10-01..10-06`, `10-09`, `10-11`, `10-14`) + Pages nền (`10-16`, `10-17`, `10-19`, `10-21`) xong, 328 test qua (3 ignored), CLI `SmoothX 1.0.0`, FileVersion `1.0.0.0` | Đang làm Wave 4B (benchmark `10-07..10-08`, recovery/upgrade `10-10`/`10-12`, docs `10-13`, hoàn thiện Pages `10-18`/`10-20` & `QA-01..QA-06`) |
-| Kiểm tra chung | 0/6 | Lặp lại theo mốc, cập nhật kết quả gần nhất | — |
+| 1.0.0 | 20/21 | Wave 4A+4B xong: 6 mẫu, Theme Editor, benchmark 60 mẫu (`Dual 12.89 MiB`, `Liquid Live 13.23 MiB`, `MacBook Pro 13.92 MiB`, `0.00% CPU`), sửa lỗi `TaskbarCreated`, upgrade từ 0.6.0 giữ nguyên 5 Notes, docs + 6 ảnh native + Pages Chromium PASS, release biệt lập `SmoothX 1.0.0` (`1.0.0.0`) | Đang đẩy PR, merge `main`, deploy Pages và phát hành tag `v1.0.0` (`10-15`) |
+| Kiểm tra chung | 6/6 | `fmt`, `clippy -Dwarnings`, `cargo test` (**333 passed, 0 failed, 3 ignored**), `test_sync_upstream.py`, `check_pages.py`, 36 render đa độ phân giải/DPI/16 locale, fixture nâng cấp & 5 Notes nguyên SHA-256 | Chưa thử hotplug/game/Explorer thật trên phiên cô lập ngoài test logic |

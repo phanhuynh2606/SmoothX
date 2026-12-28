@@ -175,26 +175,31 @@ pub fn give_back(time: Duration) {
 }
 /// Put everything back. Safe to call at any time, from any process, but it waits for Explorer.
 pub fn restore() {
-    let Ok(t) = std::fs::read_to_string(note()) else { return };
-    let bars = explorer_bars();
+    restore_saved(&note(), explorer_bars, |bars, state| {
+        RETURNED.store(true, SeqCst);
+        let show = || {
+            for &h in bars {
+                unsafe {
+                    let _ = ShowWindowAsync(h, SW_SHOWNA);
+                }
+            }
+        };
+        show();
+        set_state(state);
+        show();
+    });
+}
+
+fn restore_saved(path: &std::path::Path, bars: impl FnOnce() -> Vec<HWND>, apply: impl FnOnce(&[HWND], u32)) {
+    let Ok(t) = std::fs::read_to_string(path) else { return };
+    let bars = bars();
     if bars.is_empty() {
         // Explorer is not running; it will start with a visible taskbar and the note stays for later.
         return;
     }
-    RETURNED.store(true, SeqCst);
-    let show = || {
-        for h in &bars {
-            unsafe {
-                let _ = ShowWindowAsync(*h, SW_SHOWNA);
-            }
-        }
-    };
-    show();
-    set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
-    // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
-    let _ = std::fs::remove_file(note());
-    // Another copy that is still running may have hidden it in the meantime.
-    show();
+    apply(&bars, t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
+    // Keep the marker for the guard until Explorer has answered.
+    let _ = std::fs::remove_file(path);
 }
 
 /// A taskbar that hides itself can come back stuck in view, until the pointer passes over it.
@@ -294,6 +299,30 @@ impl Drop for Strip {
 mod tests {
     use super::*;
 
+    #[test]
+    fn crash_marker_waits_for_explorer_and_restores_once() {
+        let dir = std::env::temp_dir().join(format!("smooth-taskbar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("taskbar.txt");
+        for (value, state) in [("1", ABS_AUTOHIDE), ("0", 0), ("broken", ABS_ALWAYSONTOP)] {
+            std::fs::write(&path, value).unwrap();
+            restore_saved(&path, Vec::new, |_, _| panic!("Explorer down"));
+            assert!(path.exists());
+            let mut restored = None;
+            restore_saved(
+                &path,
+                || vec![HWND::default(); 2],
+                |bars, s| {
+                    assert!(path.exists());
+                    restored = Some((bars.len(), s));
+                },
+            );
+            assert_eq!(restored, Some((2, state)));
+            assert!(!path.exists());
+            restore_saved(&path, || panic!("already restored"), |_, _| unreachable!());
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
     #[test]
     #[ignore = "shows the real desktop twice, run with Smooth replacing the taskbar"]
     fn show_desktop_minimizes_and_restores_a_window() {

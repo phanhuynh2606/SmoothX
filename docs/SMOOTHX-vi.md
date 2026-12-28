@@ -8,6 +8,29 @@ Các ảnh dưới đây được tạo bằng `--render` với dữ liệu mẫ
 | --- | --- |
 | ![Chọn hồ sơ Lập trình](images/smoothx-settings-general-vi.png) | ![Bốn chủ đề có sẵn](images/smoothx-settings-look-vi.png) |
 
+## Giao diện Windows 11 trong SmoothX 1.0.0
+
+[GitHub Pages](https://phanhuynh2606.github.io/SmoothX/) có demo chạy trên trình duyệt và [bảng hiệu năng](https://phanhuynh2606.github.io/SmoothX/#compare). Sáu ảnh dưới đây do bản Windows 11 dựng với dữ liệu mẫu.
+
+| Liquid Glass khi hẹn giờ | MacBook Pro với menu ứng dụng |
+| --- | --- |
+| ![Thanh nổi và hẹn giờ](images/native-liquid-glass.png) | ![Thanh menu sát mép](images/native-macbook-pro.png) |
+| **Control Center** | **Spotlight tìm tiếng Việt** |
+| ![Âm thanh và kết nối](images/native-control-center.png) | ![Tìm ứng dụng Ghi chú](images/native-spotlight.png) |
+| **Launchpad** | **Theme Editor** |
+| ![Lưới ứng dụng](images/native-launchpad.png) | ![Màu và kiểu chữ](images/native-theme-editor.png) |
+
+Trong **Cài đặt → Giao diện**, chọn mẫu để xem trước rồi bấm **Áp dụng**. SmoothX giữ bố cục ban đầu hoặc thanh kép. MacBook Pro đặt thanh menu sát mép trên. Liquid Glass dùng thanh nổi. Cổ điển (Classic) bỏ tai thỏ. Tối giản (Minimal) giữ đồng hồ, trạng thái chính và hoạt động đang diễn ra. Tùy chỉnh (Custom) dùng kích thước bạn đã lưu. Khi màn hình hẹp, ứng dụng chỉ thu gọn phần hiển thị.
+
+- **Thanh ứng dụng** cho phép sắp xếp widget, chọn hoạt động trên tai thỏ, đặt Dock ở cạnh trái, phải hoặc dưới, tự ẩn, bật phóng to icon và chuyển giữa Control Center với cài đặt nhanh.
+- **Start và tìm kiếm** gán riêng Start, Spotlight hoặc Launchpad cho nút Start, Win và Win+S. Khi chạy `--try`, Windows vẫn xử lý các phím hệ thống.
+- **Hiệu ứng chuyển động** điều chỉnh độ cao, tốc độ và số lần nảy kiểu Mac khi mở ứng dụng. Có thể tắt riêng hiệu ứng nảy, chuyển trang và mở bảng. SmoothX tuân theo tùy chọn chuyển động của Windows.
+- **Chỉnh giao diện** cập nhật bản xem trước ngay khi kéo. Dùng Hoàn tác, Làm lại hoặc Đặt lại nhóm hiện tại. Trong Giao diện đã lưu, nhập tên trước khi lưu, nhân bản hay đổi tên. Bấm Áp dụng để ghi cấu hình hoặc Hủy để bỏ bản nháp. Theme chỉ lưu các thuộc tính hiển thị.
+
+Menu ứng dụng đang dùng cần hỗ trợ UI Automation. Một số ứng dụng tự vẽ menu hoặc chạy quyền cao có thể không cung cấp mục nào. Bấm tên ứng dụng để mở menu thanh của SmoothX hoặc thao tác trong cửa sổ gốc.
+
+Live Glass dùng GaussianBlur của Windows Composition, viền phản sáng, ánh sáng theo con trỏ và bóng đổ. Đường render này không hỗ trợ DisplacementMap nên kính dùng nền mờ không biến dạng. Trong **Kính**, tắt phản chiếu theo con trỏ, chỉnh độ mờ, sắc độ, độ đục, viền và bóng. GPU yếu hoặc màn hình DPI cao có thể dùng Wallpaper hoặc Solid để giảm tải. Tắt Transparency effects của Windows sẽ buộc dùng Solid.
+
 ## Tùy chỉnh màn hình
 
 | Tính năng | Cách dùng |
@@ -43,6 +66,13 @@ SmoothX lưu ghi chú dùng chung giữa các hồ sơ ở `%LOCALAPPDATA%\Smoot
 5. Để tự viết widget, lưu [build.json](widgets/build.json) cạnh `projects.toml`. Script riêng của bạn có thể thay file JSON khi dữ liệu đổi. SmoothX chỉ đọc thẻ hiển thị, tối đa 16 widget và 8 dự án. Xem [Widget SDK v1 và ví dụ PowerShell](WIDGETS.md) để biết định dạng, giới hạn và cách bật Git cho repo tin cậy.
 
 ## Cập nhật ứng dụng và đồng bộ mã nguồn
+
+Khi tải thủ công, đặt `smoothx.exe` và `SHA256SUMS.txt` của cùng bản phát hành vào một thư mục. Chạy PowerShell trong thư mục đó. Dừng nếu thiếu dòng `smoothx.exe` hoặc mã SHA-256 khác nhau.
+
+```powershell
+Get-FileHash .\smoothx.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+```
 
 Trong [Cài đặt → Giới thiệu → Chế độ cập nhật](images/smoothx-settings-about-vi.png), mặc định là **Chỉ thông báo**. Chọn **Tắt** để dừng kiểm tra nền. Chọn **Tự động** để tải và cài bản phát hành ổn định mới hơn từ [SmoothX Releases](https://github.com/phanhuynh2606/SmoothX/releases). SmoothX kiểm tra SHA-256 và phiên bản, trì hoãn cài khi phát hiện game hoặc cửa sổ toàn màn hình, giữ hẹn giờ khi khởi động lại và quay về bản cũ nếu bản mới không khởi động được.
 

@@ -11,11 +11,32 @@ Quit Smooth before using SmoothX as your taskbar. To preview it alongside the Wi
 SmoothX takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
+## Windows 11 in SmoothX 1.0.0
+
+[Try the interactive web demo and read the benchmark table](https://phanhuynh2606.github.io/SmoothX/). The demo runs in your browser. The images below come from the native Windows renderer with sample data.
+
+| Liquid Glass with a focus timer | MacBook Pro with an app menu |
+| --- | --- |
+| ![Liquid Glass](docs/images/native-liquid-glass.png) | ![MacBook Pro](docs/images/native-macbook-pro.png) |
+| **Control Center** | **Spotlight search in Vietnamese** |
+| ![Control Center](docs/images/native-control-center.png) | ![Spotlight](docs/images/native-spotlight.png) |
+| **Launchpad** | **Theme Editor** |
+| ![Launchpad](docs/images/native-launchpad.png) | ![Theme Editor](docs/images/native-theme-editor.png) |
+
+In *Settings → Appearance*, preview **SmoothX** for the original islands or Dual Bar, **MacBook Pro** for a flush Menu Bar, **Liquid Glass** for a floating bar, **Classic** for a continuous bar without a notch, **Minimal** for the clock, essential status and live activities, or **Custom** for your own layout. Apply the preview to switch. A narrow display limits the rendered dimensions while preserving your saved values.
+
+- *Bar* controls widget positions, the notch and its activities, the Dock on the bottom, left or right edge, auto-hide, icon magnification and Control Center. Turn off Control Center to return to Quick Settings.
+- *Start and search* lets you assign Start, Spotlight search or the Launchpad grid separately to the Start button, Win and Win+S. Trial mode leaves Windows shortcuts alone.
+- *Motion* controls Mac-style launch bounce, speed, height and panel transitions. Windows animation preferences take priority. Turn off magnification separately in *Bar*.
+- *Theme editor* previews changes live. Undo, redo or reset a section. Under *Saved themes*, enter a name before saving, duplicating or renaming. Apply writes the changes, Cancel discards them. Themes store visual settings and leave notes, shortcuts and AI permissions alone.
+
+**Windows support.** The active app must expose its menu to UI Automation. Some custom or elevated windows do not. Click the app name for the SmoothX bar menu, or use the app's own menu inside its window. Live Glass uses Windows Composition GaussianBlur, a specular rim, pointer glint and a shadow. The compositor path does not support DisplacementMap, so it uses blurred glass without geometric refraction. Turn off Highlight or adjust blur, rim, opacity, tint and shadow under Glass. Try Wallpaper or Solid on slower GPUs or high-DPI displays. Turning off Windows Transparency effects forces Solid.
+
 ## What it does
 
 **Profiles** in *Settings → General* remember your layout and appearance. Pick *Developer* for a top row with
 widgets and a bottom app dock. *Gaming* starts with quieter notifications, solid panels and calmer motion.
-You can also switch on *Dual Bar* and change the corner radius in *Settings → Bar*, or try the four theme
+You can also switch on *Dual Bar* and change the corner radius in *Settings → Bar*, or try the four colour
 presets in *Appearance*. [Hướng dẫn sử dụng bằng tiếng Việt](docs/SMOOTHX-vi.md)
 
 **Developer** opens your project folders, VS Code and local sites. It can show Git changes, test a local
@@ -123,7 +144,14 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Build the `main` branch on Windows 11 x64 with [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
+Download `smoothx.exe` and `SHA256SUMS.txt` from the same [release](https://github.com/phanhuynh2606/SmoothX/releases). Compare the hash with the line for `smoothx.exe` before starting it. Stop if the line is absent or the hashes differ.
+
+```powershell
+Get-FileHash .\smoothx.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+```
+
+To build from source, build the `main` branch on Windows 11 x64 with [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
 
 ```powershell
 cargo build --release --locked -p smooth-shell
@@ -145,7 +173,7 @@ After previewing, quit the trial with `smoothx.exe --quit`. Run `smoothx.exe` to
 
 ## What it costs
 
-These measurements are from upstream Smooth 0.6.0. SmoothX has not been benchmarked separately.
+See [SmoothX 1.0.0 measurements](https://phanhuynh2606.github.io/SmoothX/#compare) for per-process memory, CPU and GPU ranges across layouts and glass modes. The older figures below belong to upstream Smooth 0.6.0 on different hardware.
 
 Upstream used a release build on a Ryzen 7 9800X3D and Radeon RX 7900 XTX running Windows 11 build 26300 in December 2026.
 

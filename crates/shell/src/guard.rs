@@ -26,6 +26,10 @@ pub fn detach(pid: u32) {
     spawn("--watch", pid);
 }
 
+fn restart_after_crash(code: u32, lived: i64) -> bool {
+    (code == PANIC || code >= 0xC000_0000) && lived > 60
+}
+
 /// The guard itself.
 pub fn watch(pid: u32) {
     let code = unsafe {
@@ -50,7 +54,7 @@ pub fn watch(pid: u32) {
     taskbar::settle();
     // Come back after a crash, but not in circles, and not when somebody ended it on purpose.
     let (code, lived) = code;
-    if (code == PANIC || code >= 0xC000_0000) && lived > 60 {
+    if restart_after_crash(code, lived) {
         if let Ok(exe) = std::env::current_exe() {
             let _ = Command::new(exe).spawn();
         }
@@ -68,6 +72,14 @@ pub fn watch(pid: u32) {
             std::thread::sleep(second * 2);
             taskbar::settle();
         }
+    }
+}
+
+#[test]
+fn guard_does_not_restart_a_clean_exit_or_a_crash_loop() {
+    for code in [0, 1, PANIC, 0xc0000005] {
+        assert!(!restart_after_crash(code, 60));
+        assert_eq!(restart_after_crash(code, 61), matches!(code, PANIC | 0xc0000005));
     }
 }
 
