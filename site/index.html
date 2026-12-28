@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SmoothX · Windows 11</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="landscape.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="#home"><svg width="30" height="30" viewBox="0 0 30 30" fill="var(--accent)" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="6"/><rect x="16" y="2" width="12" height="12" rx="4"/><rect x="2" y="16" width="12" height="12" rx="4"/><rect x="16" y="16" width="12" height="12" rx="6"/></svg>SmoothX</a>
+  <nav><a href="#demo">Demo</a><a href="#compare" data-en="Compare">So sánh</a><a href="#guide" data-en="Guide">Hướng dẫn</a></nav>
+  <div class="group" id="language"><button lang="vi" aria-pressed="true">VI</button><button lang="en" aria-pressed="false">EN</button></div>
+</header>
+<main id="home">
+  <div class="hero">
+    <h1>SmoothX <span data-en="for Windows 11">cho Windows 11</span></h1>
+    <p data-en="Your apps in the Dock. Music and timers in the notch. One desktop, six looks.">Ứng dụng trên Dock. Nhạc và hẹn giờ trong tai thỏ. Một desktop, sáu phong cách.</p>
+    <div class="row"><a class="cta primary" href="#demo" data-en="Try demo ↓">Thử demo ↓</a><a class="cta" href="#download" data-en="Download">Tải xuống</a></div>
+  </div>
+  <section id="demo" class="panel" tabindex="-1" aria-label="Web demo">
+    <div class="row tools">
+      <div id="presets" class="group" role="group" aria-label="Preset"></div>
+      <div id="colors" class="row" role="group" aria-label="Theme"></div>
+    </div>
+    <div id="desktop" data-layout="liquid" data-palette="violet">
+      <canvas id="sky" aria-hidden="true"></canvas>
+      <div class="top">
+        <canvas id="refraction" aria-hidden="true"></canvas>
+        <div id="notch">
+          <svg class="outline" viewBox="0 0 220 56" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="obsidian" x2="0" y2="1">
+                <stop stop-color="#050508"/><stop offset=".6" stop-color="#080710"/><stop offset=".95" stop-color="#110f1c"/><stop offset="1" stop-color="#2b263c"/>
+              </linearGradient>
+              <linearGradient id="lip" x2="1" y2=".13">
+                <stop stop-color="#fff" stop-opacity=".78"/><stop offset=".08" stop-color="#fff" stop-opacity=".23"/><stop offset=".2" stop-color="#fff" stop-opacity=".63"/><stop offset=".64" stop-color="#fff" stop-opacity=".17"/><stop offset=".94" stop-color="#fff" stop-opacity=".66"/><stop offset="1" stop-color="#fff" stop-opacity=".2"/>
+              </linearGradient>
+            </defs>
+            <path d="M0 0C13 0 15 5 15 17V30C15 47 22 55 41 55H179C198 55 205 47 205 30V17C205 5 207 0 220 0Z" fill="url(#obsidian)" stroke="none"/>
+            <path d="M0 0C13 0 15 5 15 17V30C15 47 22 55 41 55H179C198 55 205 47 205 30V17C205 5 207 0 220 0" stroke="url(#lip)" stroke-width=".9" vector-effect="non-scaling-stroke"/>
+          </svg>
+          <button id="lens" aria-controls="timer"></button>
+        </div>
+        <div class="cluster left glass">
+          <div class="appMenu"><img id="appIcon" alt="" width="20" height="20"><b id="title"></b><span data-en="File　 Edit　 View">Tệp　 Sửa　 Xem</span></div>
+          <div class="clock"><span data-en="Mon 12/28">T2 28/12</span><time>23:42</time></div>
+          <i class="divider"></i>
+          <button id="notesBtn" data-pop="memos" aria-controls="memos" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M13 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v7l-8 8Z"/><path d="M13 21v-5a3 3 0 0 1 3-3h5M8 8h7"/></svg><span data-en="Notes">Ghi chú</span></button>
+        </div>
+        <button id="startFocus"><svg viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M12 14v-4m-2-8h4m-2 0v4m6 2 2-2"/></svg><span data-en="Focus">Tập trung</span></button>
+        <div class="timer glass" id="timer" hidden>
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" opacity=".35"/><path d="M12 3a9 9 0 1 1-9 9" stroke-width="3"/></svg>
+          <span id="focusLabel" data-en="Focus">Tập trung</span><b id="remain">25:00</b>
+          <span id="track" hidden>Daylight · Aurora<progress aria-label="Level" max="225" value="80"></progress></span>
+          <span id="equalizer" hidden><i></i><i></i><i></i></span>
+          <button id="pause"><svg viewBox="0 0 24 24"><path id="action" d="M8 6v12m8-12v12" stroke-width="3"/></svg></button>
+          <button id="stop"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </div>
+        <div class="cluster right glass">
+          <button class="stats" aria-label="CPU" data-pop="inspector" aria-expanded="false" aria-controls="inspector">
+            <span class="stat"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3m6 4h-2m2 6h-2M9 19v3m6-3v3M5 9H2m3 6H2"/></svg>18%<svg class="spark" viewBox="0 0 44 16"><path d="m1 10 5-1 4 1 5-5 5 7 4-4 4 1 5-5 4 5 6-2"/></svg></span>
+          </button>
+          <button class="memory" aria-label="RAM" data-pop="inspector" aria-expanded="false" aria-controls="inspector">
+            <span class="stat"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10v3m4-3v3m4-3v3m4-3v3M6 18v2m4-2v2m4-2v2m4-2v2"/></svg><span data-en="6.8 GB">6,8 GB</span></span>
+          </button>
+          <i class="divider"></i>
+          <button id="status" data-pop="inspector" aria-controls="inspector" aria-expanded="false">
+            <svg viewBox="0 0 24 24"><path d="M2 8q10-9 20 0M5.5 12q6.5-6 13 0m-10 4q3.5-3 7 0"/><circle cx="12" cy="19" r="1" fill="currentColor"/></svg>
+            <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3ZM16 9q3 3 0 6m3-9q6 6 0 12"/></svg>
+            <svg class="battery" viewBox="0 0 24 24" style="width:22px;height:22px"><rect x="2" y="6.5" width="18" height="11" rx="2.5"/><path d="M22.5 10.5v3"/><rect x="4.5" y="9" width="11" height="6" rx="1" stroke="none" fill="currentColor"/></svg>
+            <span class="nativeDate" data-en="78%　 Mon 28">78%　 T2 28</span><time>23:42</time>
+          </button>
+        </div>
+      </div>
+      <aside id="memos" hidden class="glass pop">
+        <div class="title"><strong data-en="Notes">Ghi chú</strong><small data-en="3 samples">3 mẫu</small><button class="close">✕</button></div>
+        <div class="entry"><b data-en="SmoothX design">Giao diện SmoothX</b><small data-en="Just now">Vừa xong</small><p data-en="Keep the middle clear for work windows.">Giữ khoảng trống ở giữa cho cửa sổ làm việc.</p></div>
+        <div class="entry"><b data-en="Palette">Bảng màu</b><small data-en="18 min">18 phút</small><p data-en="Try amber on a dark background.">Thử màu hổ phách trên nền tối.</p></div>
+        <div class="entry"><b data-en="Weekend">Cuối tuần</b><small data-en="Yesterday">Hôm qua</small><p data-en="Photograph the pines at sunrise.">Đi chụp ảnh đồi thông lúc bình minh.</p></div>
+      </aside>
+      <aside id="inspector" hidden class="glass pop">
+        <div class="title"><strong data-en="Control Center">Hệ thống</strong><small data-en="Mock data">Dữ liệu mẫu</small><button class="close">✕</button></div>
+        <div class="entry"><b>CPU</b><span>18%</span><progress aria-label="Level" value="18" max="100"></progress></div>
+        <div class="entry"><b>RAM</b><span data-en="6.8 / 16 GB">6,8 / 16 GB</span><progress aria-label="Level" value="6.8" max="16"></progress></div>
+        <div class="entry"><b data-en="Battery">Pin</b><span>78%</span><progress aria-label="Level" value="78" max="100"></progress></div>
+            <div id="quick"><button aria-pressed="true">Wi-Fi</button><button aria-pressed="true" data-en="Volume">Âm lượng</button><button aria-pressed="false" data-en="Focus">Tập trung</button></div>
+      </aside>
+      <div class="dock glass" role="group" aria-label="Dock" id="dock"></div>
+    </div>
+    <div class="row settings">
+      <strong>Web demo</strong>
+      <label><span data-en="Activity">Hoạt động</span>
+        <select id="live"><option data-en="Idle">Chờ</option><option data-en="Timer">Hẹn giờ</option><option data-en="Music">Nhạc</option></select>
+      </label>
+      <label id="layouts" hidden><span data-en="Layout">Bố cục</span>
+        <select id="layout"><option data-en="Two corners">Hai góc</option><option data-en="Full bar">Thanh liền</option><option data-en="Center cluster">Cụm giữa</option></select>
+      </label>
+      <label id="dual" hidden><input type="checkbox" checked> <span data-en="Dual bar">Thanh kép</span></label>
+      <div id="sliders" hidden>
+        <label><span class="value"><span data-en="Glass opacity">Độ đậm kính</span><output for="a"></output></span><input id="a" type="range" value="72" min="18" max="95" data-unit="%"></label>
+        <label><span class="value"><span data-en="Corner radius">Bo hai đầu</span><output for="r"></output></span><input id="r" type="range" value="18" min="0" max="24" data-unit="px"></label>
+        <label><span class="value"><span data-en="Side margin">Lề hai bên</span><output for="inset"></output></span><input id="inset" type="range" value="16" min="0" max="120" data-unit="px"></label>
+        <label><span class="value"><span data-en="Thickness">Độ dày</span><output for="thickness"></output></span><input id="thickness" type="range" value="40" min="32" max="52" data-unit="px"></label>
+        <label><span class="value"><span data-en="Dock size">Cỡ icon Dock</span><output for="s"></output></span><input id="s" type="range" value="40" min="26" max="52" data-unit="px"></label>
+      </div>
+      <label id="hide" hidden><input type="checkbox"> <span data-en="Auto-hide Dock">Tự ẩn Dock</span></label>
+    </div>
+    <p class="hint" data-en="Click the notch for a timer or choose an activity. Hover or tap Dock icons to try the bounce. Use arrow keys to navigate and Esc to close. Mock data only.">Bấm tai thỏ để hẹn giờ hoặc chọn hoạt động. Rê qua hoặc chạm icon Dock để thử hiệu ứng nảy. Dùng phím mũi tên để di chuyển và Esc để đóng. Chỉ dùng dữ liệu mẫu.</p>
+  </section>
+  <section id="download" class="panel">
+    <h2 data-en="Download SmoothX">Tải xuống SmoothX</h2>
+    <div id="release" role="status"></div>
+    <a href="https://github.com/phanhuynh2606/SmoothX/releases">GitHub Releases ↗</a>
+  </section>
+  <section id="guide">
+    <h2 data-en="Getting started">Bắt đầu sử dụng</h2>
+    <div class="cards">
+      <article class="panel">
+        <h3 data-en="Install on Windows 11">Cài đặt trên Windows 11</h3>
+        <p data-en="Download both files into one folder. In PowerShell, compare the hash with the smoothx.exe entry. Stop if they differ.">Tải cả hai file vào cùng thư mục. Trong PowerShell, đối chiếu mã hash với dòng smoothx.exe. Dừng nếu khác nhau.</p>
+        <pre>Get-FileHash .\smoothx.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt</pre>
+        <p data-en="Quit Smooth. Preview alongside the taskbar, then exit the preview before installing.">Thoát Smooth. Chạy thử bên cạnh taskbar, sau đó thoát bản thử trước khi cài.</p>
+        <pre>.\smoothx.exe --try
+.\smoothx.exe --install</pre>
+      </article>
+      <article class="panel">
+        <h3 data-en="Customize the web demo">Tùy chỉnh demo web</h3>
+        <p data-en="Choose Custom to arrange the Menu Bar and adjust Dock size and auto-hide separately. Select Music or Timer to expand the notch. Classic uses a flat activity button.">Chọn Custom để sắp xếp Menu Bar, chỉnh riêng kích thước và tự ẩn Dock. Chọn Nhạc hoặc Hẹn giờ để mở tai thỏ. Classic dùng nút hoạt động phẳng.</p>
+        <p data-en="Click an icon for Bounce. Enable reduced motion to disable magnification and bounce. The demo never starts Windows apps.">Bấm icon để thử Bounce. Bật giảm chuyển động để tắt phóng to và nảy. Demo không khởi chạy ứng dụng Windows.</p>
+        <a href="https://github.com/phanhuynh2606/SmoothX/blob/main/docs/SMOOTHX-vi.md" data-en="Native guide (Vietnamese, pending publication) ↗">Hướng dẫn bản native (chờ đăng) ↗</a>
+      </article>
+    </div>
+    <figure class="panel">
+      <img id="preview" alt="" width="300" height="150">
+      <figcaption><h3 data-en="Illustration · Native 1.0.0 screenshots pending">Ảnh minh họa · Chờ ảnh native 1.0.0</h3>
+        <p data-en="The six designs are web previews. Check the release notes for shipped features. Native Live Glass depends on the Windows compositor. App menus require UI Automation support or a fallback. Native animations follow system settings.">Sáu mẫu là bản xem trước trên web. Xem Changelog để biết tính năng đã phát hành. Live Glass native phụ thuộc compositor của Windows. Menu ứng dụng cần hỗ trợ UI Automation hoặc dùng menu dự phòng. Animation native theo cài đặt hệ thống.</p>
+      </figcaption>
+    </figure>
+  </section>
+  <section id="compare">
+    <h2 data-en="Compare desktop tools">So sánh công cụ desktop</h2>
+    <div class="panel table" tabindex="0" role="region" aria-label="SmoothX · Smooth · Windhawk">
+      <table>
+        <thead><tr><th data-en="Product">Sản phẩm</th><th>UI / Presets</th><th data-en="Customization">Tùy chỉnh</th><th data-en="Architecture">Kiến trúc</th><th data-en="Resources">Tài nguyên</th></tr></thead>
+        <tbody id="results"></tbody>
+      </table>
+    </div>
+    <p data-en="Measurement plan on the same PC, power profile, resolution and workload. Record versions, widgets and preview mode. Warm up for 15 s, then collect 60 samples at 1 s intervals. Report mean and range for Private Working Set, Private Bytes, CPU and GPU across main + guard, documenting host processes for mods. The historical sample is separate.">Kế hoạch đo trên cùng máy, chế độ nguồn, độ phân giải và tải. Ghi phiên bản, widget và chế độ chạy thử. Làm nóng 15 giây, lấy 60 mẫu cách nhau 1 giây. Báo trung bình và khoảng dao động của Private Working Set, Private Bytes, CPU và GPU cho tiến trình chính + guard, ghi rõ tiến trình host của mod. Mốc cũ được tách riêng.</p>
+    <p id="reference"></p>
+  </section>
+</main>
+<footer><a href="https://github.com/phanhuynh2606/SmoothX" data-en="Source code ↗">Mã nguồn ↗</a><a href="https://github.com/phanhuynh2606/SmoothX/blob/main/CHANGELOG.md">Changelog ↗</a></footer>
+</body>
+</html>
