@@ -128,6 +128,31 @@ pub fn run(args: &[String]) -> Result<()> {
         };
         let mut st = sample(val("wall"));
         let name = args.first().map_or("bar", |s| s.as_str());
+        if has("solid") {
+            st.cfg.look.glass = smooth_core::config::Glass::Solid;
+        }
+        if let Some(font) = val("font") {
+            st.cfg.look.font = font.into();
+            gfx.shared.set_family(font);
+        }
+        st.style_palette();
+        if name == "settings-themeeditor" {
+            use smooth_core::themes::{Command, Section, Session};
+            let mut session = Session::new(&st.cfg);
+            session.section = match val("section") {
+                Some("glass") => Section::Glass,
+                Some("colors") => Section::Colors,
+                Some("saved") => Section::Saved,
+                _ => Section::Menu,
+            };
+            if session.section == Section::Saved {
+                for n in ["Hà Nội", "Đà Lạt"] {
+                    session.command(&mut st.cfg, Command::Save, n);
+                }
+            }
+            st.drafts.insert(Field::Font, TextBox::new(&st.cfg.look.font));
+            st.editor = Some(session);
+        }
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
             let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| *a != "light" && *a != "dual" && smooth_core::i18n::find(a).is_none() && !a.contains('=')).collect();
@@ -263,6 +288,24 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Start(Launcher::Start)
         }
         "code" => What::Code,
+        "settings-themeeditor" => What::Settings(Page::ThemeEditor),
+        "about-current" | "about-new" | "about-missing" | "about-error" | "about-deferred" | "about-rollback" | "about-checking" | "about-download" => {
+            st.update = match name {
+                "about-current" => new_version(false),
+                "about-new" | "about-deferred" | "about-download" => new_version(true),
+                _ => Update::default(),
+            };
+            st.update.stage = match name {
+                "about-missing" => Stage::Missing,
+                "about-error" => Stage::Failed(tr("GitHub does not answer").into()),
+                "about-deferred" => Stage::Deferred,
+                "about-rollback" => Stage::RolledBack,
+                "about-checking" => Stage::Looking,
+                "about-download" => Stage::Fetching(0.46),
+                _ => Stage::Rest,
+            };
+            What::Settings(Page::About)
+        }
         "update" | "updating" | "updated" | "stuck" => {
             st.update = new_version(name != "updated");
             match name {
@@ -557,16 +600,22 @@ fn agent(title: &str, phase: Phase) -> Agent {
 }
 
 fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
+    let l = &st.cfg.look;
+    let shadow = Color::parse(&l.shadow).unwrap_or(Color::BLACK);
     for i in (1..=14).rev() {
-        let g = i as f32 * 1.6;
-        p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
+        let g = i as f32 * l.spread as f32 / 21.;
+        p.fill(rect(r.x - g, r.y - g + l.offset as f32, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, shadow.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
     }
-    p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
-    if st.cfg.bar.menu_bar() && st.cfg.menu.highlight {
+    if l.glass == smooth_core::config::Glass::Solid {
+        p.fill(r, radius, st.pal.solid);
+    } else {
+        p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
+    }
+    if l.glass != smooth_core::config::Glass::Solid && st.cfg.bar.menu_bar() && st.cfg.menu.highlight {
         p.fill_gradient(r, radius, &[(0.0, Color::WHITE.alpha(0.14)), (0.14, Color::WHITE.alpha(0.0))], false);
     }
     if st.cfg.bar.menu_bar() {
-        p.stroke(r.inset(0.5, 0.5), radius, 1.0, Color::WHITE.alpha(0.4));
+        p.stroke(r.inset(0.5, 0.5), radius, 1.0, Color::WHITE.alpha(l.rim as f32 * 0.004));
     } else {
         p.stroke(r, radius, 1.0, st.pal.rim);
     }

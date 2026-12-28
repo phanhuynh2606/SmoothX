@@ -27,12 +27,12 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 pub fn strip(st: &State, monitor: isize, edge: Edge) -> f32 {
     let m = &st.cfg.menu;
     if st.cfg.bar.edge_for(Island::Apps) == edge {
-        return STRIP.max(st.cfg.bar.icon_size + 18.0 + (st.cfg.bar.icon_size * 0.25).round().max(MARGIN));
+        return STRIP.max(st.cfg.bar.dock_icon() + 18.0 + (st.cfg.bar.dock_icon() * 0.25).round().max(MARGIN));
     }
     if edge != Edge::Top || !st.cfg.bar.menu_bar() {
         return STRIP;
     }
-    if m.notch == Notch::Off {
+    if m.notch_for(st.cfg.bar.visual_preset) == Notch::Off {
         m.top(st.cfg.bar.visual_preset) + st.thickness(monitor) as f32
     } else {
         m.notch_height_for(st.thickness(monitor)) + 6.0
@@ -64,7 +64,8 @@ fn top_row(st: &State, ctx: Ctx, grown: Option<(Island, (f32, f32))>, out: &mut 
     }
     out.push((Island::Status, rail));
     let active = st.pill() != Pill::Idle;
-    if m.notch != Notch::Off && (active || m.notch == Notch::Always) {
+    let notch = m.notch_for(preset);
+    if notch != Notch::Off && (active || notch == Notch::Always) {
         let w = if active { m.reserve(ctx.w) } else { (m.width as f32).min(m.reserve(ctx.w)) };
         if w > 0.0 {
             out.push((Island::Pill, rect((ctx.w - w) * 0.5, 0.0, w, m.notch_height_for(st.thickness(ctx.monitor)) + if active { 6.0 } else { 0.0 })));
@@ -180,7 +181,7 @@ pub fn bottom_at(st: &State, ctx: Ctx, y: f32) -> bool {
 }
 
 pub fn growth(st: &State, ctx: Ctx) -> f32 {
-    ((bar::Dock::new(&st.cfg.bar, ctx).scale - 1.0) * st.cfg.bar.icon_size - 6.0).max(0.0)
+    ((bar::Dock::new(&st.cfg.bar, ctx).scale - 1.0) * st.cfg.bar.dock_icon() - 6.0).max(0.0)
 }
 
 fn beside_dock(st: &State, ctx: Ctx, from: Rect, size: (f32, f32), gap: f32) -> Option<Rect> {
@@ -261,6 +262,39 @@ mod tests {
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
+    }
+    #[test]
+    fn custom_dimensions_survive_small_screens() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(3284., 1080.);
+        st.cfg.bar.visual_preset = smooth_core::config::VisualPreset::Custom;
+        st.cfg.menu.margin = Some(120);
+        st.cfg.menu.thickness = 52;
+        st.cfg.menu.width = 400;
+        st.cfg.bar.icon_size = 80.;
+        let before = smooth_core::themes::Appearance::capture(&st.cfg);
+        let initial = islands(&st, &sh, &mut ctx, None);
+        for w in [1051., 1366., 800., 1920., 3284.] {
+            ctx.w = w;
+            let row = islands(&st, &sh, &mut ctx, None);
+            assert!(row.iter().all(|(_, r)| r.x >= 0. && r.right() <= w && r.y >= 0. && r.bottom() <= ctx.h), "{row:?}");
+            let rail = row.iter().find(|(i, _)| *i == Island::Status).unwrap().1;
+            if w == 800. {
+                assert!(rail.x < 120.);
+            }
+            if w >= 1920. {
+                assert_eq!(rail.x, 120.);
+            }
+            assert_eq!(smooth_core::themes::Appearance::capture(&st.cfg), before);
+        }
+        assert_eq!(islands(&st, &sh, &mut ctx, None), initial);
+    }
+    #[test]
+    fn solid_text_rejects_low_contrast_overrides() {
+        let (_, mut st) = screen(1366., 768.);
+        st.cfg.look.text = "#000000".into();
+        st.style_palette();
+        assert!(st.pal.text.contrast(st.pal.solid) >= 4.5);
     }
     #[test]
     fn display_thickness_follows_name_after_reconnect() {

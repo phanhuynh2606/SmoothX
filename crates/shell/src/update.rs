@@ -14,13 +14,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS};
 
-/// What came of looking for a new version.
-pub enum Answer {
-    Newest(Release),
-    /// There is no release, or none this program could use.
-    Nothing,
-    Silence,
-}
+pub use smooth_core::release::Answer;
 
 /// What is remembered between two runs.
 pub fn memory_file() -> PathBuf {
@@ -57,14 +51,22 @@ pub fn look(link: &Link, asked: bool) {
     let link = link.clone();
     thread("update", move || {
         let path = format!("repos/{REPO}/releases/latest");
-        let text = match web::get(&format!("https://api.github.com/{path}")) {
-            Err(e) if web::missing(&e) => Ok(gh(&[&path]).map(|b| String::from_utf8_lossy(&b).into_owned())),
-            r => r.map(Some),
+        let (status, json) = match web::get(&format!("https://api.github.com/{path}")) {
+            Ok(s) => (200, s),
+            Err(e) if web::missing(&e) => gh(&[&path]).map_or((404, String::new()), |b| (200, String::from_utf8_lossy(&b).into_owned())),
+            Err(_) => (0, String::new()),
         };
-        let answer = match text {
-            Ok(t) => t.and_then(|t| release::read(&t)).map_or(Answer::Nothing, Answer::Newest),
-            Err(_) => Answer::Silence,
-        };
+        let answer = release::check(status, &json, release::Version::own(), |url, api| {
+            let bytes = match web::fetch(url, 64 * 1024, |_| {}) {
+                Ok(b) => b,
+                Err(e) if web::missing(&e) => match gh(&["-H", "Accept: application/octet-stream", api.trim_start_matches("https://api.github.com/")]) {
+                    Some(b) => b,
+                    None => return (404, String::new()),
+                },
+                Err(_) => return (0, String::new()),
+            };
+            (200, String::from_utf8_lossy(&bytes).into_owned())
+        });
         link.send(Msg::Release(answer, asked));
     });
 }

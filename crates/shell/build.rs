@@ -4,6 +4,8 @@ fn main() {
     let mut r = winresource::WindowsResource::new();
     r.set_icon("res/smooth.ico")
         .set_manifest_file("res/smooth.manifest")
+        .set("FileVersion", &format!("{}.0", env!("CARGO_PKG_VERSION")))
+        .set("ProductVersion", env!("CARGO_PKG_VERSION"))
         .set("ProductName", "SmoothX")
         .set("FileDescription", "SmoothX")
         .set("CompanyName", env!("CARGO_PKG_AUTHORS"))

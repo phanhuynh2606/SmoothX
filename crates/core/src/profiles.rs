@@ -91,6 +91,7 @@ impl Config {
             step_aside: self.games.step_aside,
         };
         self.profiles.saved.insert(self.profiles.active, current);
+        self.themes.active = None;
         self.profiles.active = profile;
         let next = self.profiles.saved.remove(&profile).unwrap_or_else(|| Desktop::preset(profile));
         self.look = next.look;

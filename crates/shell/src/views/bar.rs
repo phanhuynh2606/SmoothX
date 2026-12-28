@@ -25,7 +25,7 @@ pub struct Dock {
 }
 impl Dock {
     pub fn new(b: &Bar, ctx: Ctx) -> Self {
-        let icon = b.icon_size;
+        let icon = b.dock_icon();
         let padding = (icon * 0.18).round().max(5.0);
         let margin = (icon * 0.25).round().max(8.0);
         let thickness = (icon + 14.0).max(H);
@@ -94,6 +94,7 @@ pub fn pill_height(st: &State) -> f32 {
     }
 }
 pub fn draw(ui: &mut Ui, i: Island) {
+    ui.bar = true;
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
     if st.cfg.bar.menu_bar() && i == Island::Status {
         return super::menu_bar::draw(ui);
@@ -508,7 +509,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let b = &st.cfg.bar;
     let d = Dock::new(b, ctx);
-    let icon = b.icon_size;
+    let icon = b.dock_icon();
     let orient = |r: Rect| if b.vertical() { rect(r.y, r.x, r.h, r.w) } else { r };
     let divider = |ui: &mut Ui, r: Rect| {
         ui.p.fill(orient(rect(r.x - 0.5, r.h * 0.21, 1.0, r.h * 0.58)), 0.5, c.faint.alpha(0.55));
@@ -527,7 +528,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     for t in &tasks[..n] {
         let group = (t.pinned, !t.pinned && t.windows.is_empty());
         f.add(d.slot, |ui, r| {
-            if last.is_some_and(|prev| prev != group) {
+            if last.is_some_and(|prev| prev != group) || last.is_none() && b.visual_preset == smooth_core::config::VisualPreset::Classic {
                 divider(ui, r);
             }
             let name = st.app_name(&t.id);

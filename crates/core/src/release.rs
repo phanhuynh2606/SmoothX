@@ -54,6 +54,9 @@ pub struct Release {
 /// The answer of `/repos/…/releases/latest`. A release that lacks anything needed to check the file is none.
 pub fn read(json: &str) -> Option<Release> {
     let v: Value = serde_json::from_str(json).ok()?;
+    metadata(&v)
+}
+fn metadata(v: &Value) -> Option<Release> {
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     if v.get("draft")?.as_bool()? || v.get("prerelease")?.as_bool()? {
         return None;
@@ -61,19 +64,71 @@ pub fn read(json: &str) -> Option<Release> {
     let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == FILE)?;
     let digest = text(file, "digest").to_lowercase();
     let r = Release {
-        version: Version::parse(&text(&v, "tag_name"))?,
-        notes: notes(&text(&v, "body")),
+        version: Version::parse(&text(v, "tag_name"))?,
+        notes: notes(&text(v, "body")),
         url: text(file, "browser_download_url"),
         api: text(file, "url"),
         size: file.get("size")?.as_u64()?,
         sum: digest.strip_prefix("sha256:")?.into(),
-        page: text(&v, "html_url"),
+        page: text(v, "html_url"),
     };
     let ours = r.url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
         && r.api.starts_with(&format!("https://api.github.com/repos/{REPO}/releases/assets/"))
         && r.page.starts_with(&format!("https://github.com/{REPO}/releases/"));
     let whole = r.sum.len() == 64 && r.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=LARGEST).contains(&r.size);
     (ours && whole).then_some(r)
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Answer {
+    Newest(Release),
+    Current(Release),
+    Nothing,
+    Silence,
+}
+
+/// Both metadata and the checksum list must belong to this release before it is offered.
+pub fn check(status: u16, json: &str, own: Version, fetch: impl FnOnce(&str, &str) -> (u16, String)) -> Answer {
+    use Answer::*;
+    if status == 404 {
+        return Nothing;
+    }
+    if status != 200 {
+        return Silence;
+    }
+    let Ok(v) = serde_json::from_str::<Value>(json) else { return Silence };
+    if v["draft"].as_bool().is_none() || v["prerelease"].as_bool().is_none() || !v["tag_name"].is_string() || !v["assets"].is_array() {
+        return Silence;
+    }
+    let Some(r) = metadata(&v) else { return Nothing };
+    let Some(sum) = v["assets"].as_array().and_then(|a| a.iter().find(|s| s["name"] == "SHA256SUMS.txt")) else { return Nothing };
+    let Some(url) = sum["browser_download_url"].as_str() else { return Nothing };
+    let api = sum["url"].as_str().unwrap_or("");
+    let Some(dir) = r.url.strip_suffix(FILE) else { return Nothing };
+    if url.strip_suffix("SHA256SUMS.txt") != Some(dir) || !api.starts_with(&format!("https://api.github.com/repos/{REPO}/releases/assets/")) {
+        return Nothing;
+    }
+    let (status, body) = fetch(url, api);
+    if status == 404 {
+        return Nothing;
+    }
+    if status != 200 {
+        return Silence;
+    }
+    let mut entries = body.lines().filter_map(|line| {
+        let mut fields = line.split_whitespace();
+        let hash = fields.next()?;
+        let file = fields.next()?;
+        (matches!(file, "smoothx.exe" | "*smoothx.exe") && fields.next().is_none()).then_some(hash)
+    });
+    if !entries.next().is_some_and(|s| s.eq_ignore_ascii_case(&r.sum)) || entries.next().is_some() {
+        return Nothing;
+    }
+    if r.version > own {
+        Newest(r)
+    } else {
+        Current(r)
+    }
 }
 
 /// The Markdown of a release as plain lines.
@@ -164,7 +219,7 @@ impl Memory {
 mod tests {
     use super::*;
 
-    fn answer(change: impl Fn(&mut Value)) -> Option<Release> {
+    fn sample(change: impl Fn(&mut Value)) -> Value {
         let mut v = serde_json::json!({
             "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/phanhuynh2606/SmoothX/releases/tag/v0.3.0",
             "body": "## New\r\n\r\n- **Updates** from the [program](https://x.y/z) itself,\r\n  with `notes`\r\n* Second\r\n\r\nThanks!\r\n",
@@ -175,7 +230,45 @@ mod tests {
             }],
         });
         change(&mut v);
-        read(&v.to_string())
+        v
+    }
+    fn answer(change: impl Fn(&mut Value)) -> Option<Release> {
+        read(&sample(change).to_string())
+    }
+
+    #[test]
+    fn latest_requires_a_matching_checksum_and_never_confuses_api_errors_with_current() {
+        use Answer::*;
+        let mut v = sample(|_| {});
+        let own = Version(0, 3, 0);
+        let run = |v: &Value, own, status, text: &str| check(200, &v.to_string(), own, |_, _| (status, text.into()));
+        assert_eq!(run(&v, own, 200, ""), Nothing);
+        let hash = read(&v.to_string()).unwrap().sum;
+        let good = format!("{hash}  smoothx.exe\n");
+        v["assets"].as_array_mut().unwrap().push(serde_json::json!({"name":"SHA256SUMS.txt","url":format!("https://api.github.com/repos/{REPO}/releases/assets/2"),"browser_download_url":format!("https://github.com/{REPO}/releases/download/v0.3.0/SHA256SUMS.txt")}));
+        for k in ["draft", "prerelease"] {
+            let mut hidden = v.clone();
+            hidden[k] = true.into();
+            assert_eq!(run(&hidden, own, 200, &good), Nothing);
+        }
+        for status in [0, 403, 429, 500, 503, 504] {
+            assert_eq!(check(status, "", own, |_, _| unreachable!()), Silence);
+            assert_eq!(run(&v, own, status, &good), Silence);
+        }
+        for bad in ["{", "null", "{}", "[]"] {
+            assert_eq!(check(200, bad, own, |_, _| unreachable!()), Silence);
+        }
+        assert_eq!(check(404, "", own, |_, _| unreachable!()), Nothing);
+        assert_eq!(run(&v, own, 404, ""), Nothing);
+        for bad in ["", "abc  smoothx.exe", &format!("{hash}  wrong.exe"), &format!("{good}{good}"), &format!("{}  smoothx.exe", "0".repeat(64))] {
+            assert_eq!(run(&v, own, 200, bad), Nothing);
+        }
+        assert!(matches!(run(&v, Version(0, 2, 0), 200, &good), Newest(_)));
+        for version in [own, Version(1, 0, 0)] {
+            assert!(matches!(run(&v, version, 200, &good), Current(_)));
+        }
+        v["assets"].as_array_mut().unwrap().remove(0);
+        assert_eq!(run(&v, own, 200, &good), Nothing);
     }
 
     #[test]

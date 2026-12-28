@@ -80,6 +80,7 @@ pub enum Menu {
 pub enum Page {
     General,
     Look,
+    ThemeEditor,
     Motion,
     Displays,
     Bar,
@@ -93,8 +94,8 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 13] =
-        [Page::General, Page::Look, Page::Motion, Page::Displays, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 14] =
+        [Page::General, Page::Look, Page::ThemeEditor, Page::Motion, Page::Displays, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -127,6 +128,7 @@ pub enum Field {
     Limits,
     Name,
     Font,
+    ThemeName,
     WidgetLabel(Island),
     Filter,
     /// The search in what was copied.
@@ -140,6 +142,12 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    Opacity,
+    Rim,
+    Spread,
+    Offset,
+    BarScale,
+    PanelScale,
     Radius,
     Thickness,
     Margin(f32),
@@ -267,6 +275,7 @@ pub enum Act {
     Set(Change),
     Preview(Option<VisualPreset>),
     ApplyPreset,
+    ThemeEdit(smooth_core::themes::Command),
     Autostart(bool),
     Claude(Claude),
     /// Ask for a new version now.
@@ -340,6 +349,9 @@ pub enum Stage {
     #[default]
     Rest,
     Looking,
+    Missing,
+    Deferred,
+    RolledBack,
     Fetching(f32),
     /// In place; this copy is about to end.
     Ready,
@@ -392,6 +404,7 @@ pub enum Pill {
 pub struct State {
     pub cfg: Config,
     pub preview: Option<VisualPreset>,
+    pub editor: Option<smooth_core::themes::Session>,
     pub look: os::util::SystemLook,
     pub pal: Palette,
     /// Taken from the wallpaper.
@@ -491,11 +504,27 @@ pub struct State {
 }
 
 impl State {
+    pub fn style_palette(&mut self) {
+        let l = &self.cfg.look;
+        let p = &mut self.pal;
+        if let Some(text) = Color::parse(&l.text).filter(|t| t.contrast(p.solid) >= 4.5) {
+            p.text = text;
+        }
+        let opacity = l.opacity as f32 / 100. * if self.cfg.bar.visual_preset == VisualPreset::Classic { 0.88 } else { 1. };
+        for tint in [&mut p.tint.0, &mut p.tint.1] {
+            *tint = tint.mix(p.accent, (l.tint - 0.3) * 0.10).alpha(tint.a * opacity);
+        }
+        p.rim.a = (p.rim.a * l.rim as f32 / 100.).min(1.);
+    }
+
     /// A local sample, never part of the configuration saved by the shell.
     pub fn display(&self, monitor: isize) -> Option<&smooth_core::config::Display> {
         self.displays.get(&monitor).filter(|_| self.cfg.menu.per_monitor).and_then(|name| self.cfg.menu.displays.get(name))
     }
     pub fn thickness(&self, monitor: isize) -> u8 {
+        if self.cfg.bar.visual_preset == VisualPreset::Minimal {
+            return 32;
+        }
         self.display(monitor).and_then(|d| d.thickness).unwrap_or(self.cfg.menu.thickness)
     }
     pub fn zone(&self, monitor: isize, i: Island) -> smooth_core::config::Zone {
@@ -513,6 +542,7 @@ impl State {
             pal: Palette::new(true, accent, cfg.look.tint),
             cfg,
             preview: None,
+            editor: None,
             look,
             accent,
             now,

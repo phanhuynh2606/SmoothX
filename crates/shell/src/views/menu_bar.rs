@@ -124,12 +124,15 @@ pub(super) fn draw(ui: &mut Ui) {
     if st.battery.is_some() {
         cells.push(Cell { part: Part::Battery, zone: m.battery, width: 72.0, small: 32.0 });
     }
-    if st.weather.is_some() {
+    if preset != VisualPreset::Minimal && st.weather.is_some() {
         cells.push(Cell { part: Part::Weather, zone: zone(Island::Status), width: 72.0, small: 72.0 });
     }
     let mic = !st.in_use.microphone.is_empty();
     let camera = !st.in_use.camera.is_empty();
     for &i in &st.cfg.bar.order {
+        if preset == VisualPreset::Minimal && i != Island::Status {
+            continue;
+        }
         if matches!(i, Island::Pill | Island::Apps | Island::ShowDesktop) {
             continue;
         }
@@ -165,7 +168,7 @@ pub(super) fn draw(ui: &mut Ui) {
         };
         ui.p.fill(rect(x, 1.0, a.w / 3.0, a.h - 2.0), 10.0, c.accent.alpha(0.2));
     }
-    for (part, r) in arrange(cells, a, m.reserve(ctx.w)) {
+    for (part, r) in arrange(cells, a, if preset == VisualPreset::Classic { 0. } else { m.reserve(ctx.w) }) {
         if preview.is_some_and(|(_, i, _)| part == Part::Widget(i)) {
             ui.p.stroke(r.inset(1.5, 1.5), 9.0, 2.0, c.accent);
         }

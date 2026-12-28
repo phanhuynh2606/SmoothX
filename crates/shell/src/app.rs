@@ -287,6 +287,36 @@ fn bounce_changed(was: &Config, now: &Config) -> bool {
     key(was) != key(now)
 }
 
+fn poll_enabled(c: &Config, game: bool, t: Tick) -> bool {
+    match t {
+        Tick::Agents => !game && c.alerts.agents != Agents::Off,
+        Tick::Limits => !game && c.ai.has_sources(),
+        _ => true,
+    }
+}
+
+// Check again at dispatch: a source can be switched off after the tick was queued.
+fn poll_ai(c: &Config, game: bool, t: Tick, link: &jobs::Link, agents_at: &mut Option<(u64, std::time::SystemTime)>) -> Option<u64> {
+    if !poll_enabled(c, game, t) {
+        return None;
+    }
+    match t {
+        Tick::Limits => {
+            jobs::limits(link, &c.ai);
+            Some(if c.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 })
+        }
+        Tick::Agents => {
+            let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
+            if now != *agents_at {
+                *agents_at = now;
+                jobs::agents(link);
+            }
+            Some(2000)
+        }
+        _ => None,
+    }
+}
+
 fn select_monitors(mut all: Vec<util::Monitor>, every: bool, mask: u32) -> Vec<util::Monitor> {
     all.sort_by_key(|m| !m.primary);
     if mask == 0 {
@@ -427,6 +457,9 @@ impl App {
 
     /// Do this at `when`; an earlier appointment is kept.
     pub fn at(&mut self, t: Tick, when: Instant) {
+        if !poll_enabled(&self.st.cfg, self.game, t) {
+            return;
+        }
         match self.timers.iter_mut().find(|x| x.0 == t) {
             Some(x) => x.1 = x.1.min(when),
             None => self.timers.push((t, when)),
@@ -563,7 +596,7 @@ impl App {
         } else if !self.st.developer_busy && !self.waiting(Tick::Developer) {
             self.after(Tick::Developer, 0);
         }
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
+        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.visual_preset != smooth_core::config::VisualPreset::Minimal && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -588,6 +621,8 @@ impl App {
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
         } else if home && playing {
             self.after(Tick::Second, 1000);
+        } else {
+            self.cancel(Tick::Second);
         }
         // When does what the pill shows run out?
         let now = Instant::now();
@@ -641,7 +676,7 @@ impl App {
                     _ => None,
                 };
                 let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side.shows(Island::Status));
-                let disk_bar = bar && self.st.cfg.bar.order.contains(&Island::Disk);
+                let disk_bar = bar && self.st.cfg.bar.visual_preset != smooth_core::config::VisualPreset::Minimal && self.st.cfg.bar.order.contains(&Island::Disk);
                 let ask = StatsAsk {
                     disks: widget == Some(Island::Disk) || disk_bar,
                     disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
@@ -760,23 +795,10 @@ impl App {
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
-            Tick::Limits | Tick::Agents if self.game => {}
-            Tick::Limits if !self.st.cfg.ai.has_sources() => {}
-            Tick::Limits => {
-                jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
-            }
-            Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
-                let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
-                if now != self.agents_at {
-                    self.agents_at = now;
-                    jobs::agents(&self.link);
+            Tick::Limits | Tick::Agents => {
+                if let Some(ms) = poll_ai(&self.st.cfg, self.game, t, &self.link, &mut self.agents_at) {
+                    self.after(t, ms);
                 }
-                self.after(Tick::Agents, 2000);
-            }
-            Tick::Agents => {
-                (self.agents_at, self.st.agents) = (None, None);
-                self.dirty |= topic::APPS | topic::PILL;
             }
             Tick::Update => {
                 if self.st.cfg.general.updates != UpdateMode::Off {
@@ -792,6 +814,7 @@ impl App {
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
+                    self.st.icons.borrow_mut().retain(|k, _| !k.starts_with("preview:") && !k.starts_with("wall:"));
                     self.gfx.trim();
                     util::give_back();
                 }
@@ -1288,7 +1311,7 @@ impl App {
                 let _ = reply.send(self.can_restart_for_update());
             }
             Msg::Updated(Ok(false)) => {
-                st.update.stage = Stage::Rest;
+                st.update.stage = Stage::Deferred;
                 self.auto_pending = st.cfg.general.updates == UpdateMode::Automatic;
                 self.dirty |= topic::UPDATE;
             }
@@ -1312,7 +1335,7 @@ impl App {
             }
             Msg::Wallpaper(small, accent, blurred) => {
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
-                self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
+                self.walls = blurred.into_iter().filter(|(id, _)| st.displays.contains_key(id)).map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
                 let glass = !self.walls.is_empty();
                 if accent != st.accent || glass {
@@ -1369,6 +1392,7 @@ impl App {
             reduced: !sys.animations,
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        self.st.style_palette();
         if self.motion.reduced {
             self.stop_hops();
         }
@@ -1383,7 +1407,7 @@ impl App {
     pub fn restyle(&mut self) {
         let b = &self.st.cfg.bar;
         let dpi = self.screens.iter().map(|s| s.scale).fold(1.0, f32::max);
-        let size = b.icon_size * dpi * if b.magnify { b.magnify_scale } else { 1.0 };
+        let size = b.dock_icon() * dpi * if b.magnify { b.magnify_scale } else { 1.0 };
         let px = [64, 96, 128, 192, 256].into_iter().find(|&n| n as f32 >= size).unwrap_or(256);
         if crate::icons::SIZE.swap(px, Relaxed) != px {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
@@ -1408,6 +1432,7 @@ impl App {
     fn build(&mut self) -> Result<()> {
         self.stop_hops();
         let monitors = self.monitors();
+        self.walls.retain(|id, _| monitors.iter().any(|m| m.id == *id));
         if monitors.is_empty() {
             self.after(Tick::Display, 500);
             return Ok(());
@@ -1672,6 +1697,8 @@ impl App {
         if game != self.game {
             self.game = game;
             if game {
+                self.cancel(Tick::Agents);
+                self.cancel(Tick::Limits);
                 self.close(false);
                 self.take_keys();
             } else {
@@ -1843,6 +1870,9 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        if what != What::Settings(Page::ThemeEditor) {
+            self.cancel_editor();
+        }
         self.st.preview = None;
         self.clear_tray_menu();
         self.close_menu();
@@ -1963,6 +1993,10 @@ impl App {
                 self.later(Tick::Stats, 0);
             }
             What::Settings(_) => {
+                if *w == What::Settings(Page::ThemeEditor) && self.st.editor.is_none() {
+                    self.st.editor = Some(smooth_core::themes::Session::new(&self.st.cfg));
+                    self.st.drafts.remove(&Field::ThemeName);
+                }
                 let c = &self.st.cfg;
                 for &i in &c.bar.order {
                     let label = c.menu.widgets.get(&i).map_or("", |style| style.label.as_str());
@@ -1979,6 +2013,7 @@ impl App {
     }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
+        self.cancel_editor();
         self.st.preview = None;
         self.clear_tray_menu();
         self.close_menu();
@@ -2270,7 +2305,10 @@ impl App {
         let own = own.to_string();
         match news {
             Some(News::Updated) => self.say_update(&tr("SmoothX is now {}").replace("{}", &own), tr("Click to see what is new")),
-            Some(News::Failed(v)) => self.say_update(&tr("SmoothX {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
+            Some(News::Failed(v)) => {
+                self.st.update.stage = Stage::RolledBack;
+                self.say_update(&tr("SmoothX {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own))
+            }
             None => {}
         }
     }
@@ -2313,12 +2351,15 @@ impl App {
             return;
         }
         match a {
-            Answer::Newest(r) => (u.release, u.looked) = (Some(r), Some(util::local_now())),
-            Answer::Nothing => (u.release, u.looked) = (None, Some(util::local_now())),
+            Answer::Newest(r) | Answer::Current(r) => (u.release, u.looked) = (Some(r), Some(util::local_now())),
+            Answer::Nothing => {
+                u.release = None;
+                u.looked = Some(util::local_now());
+                u.stage = Stage::Missing;
+            }
             Answer::Silence => {
-                if asked {
-                    u.stage = Stage::Failed(tr("GitHub does not answer").into());
-                }
+                u.release = None;
+                u.stage = Stage::Failed(tr("GitHub does not answer").into());
                 if mode != UpdateMode::Off {
                     self.later(Tick::Update, 30 * 60_000);
                 }
@@ -2328,6 +2369,7 @@ impl App {
         let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
         if self.memory.auto_install(mode, v) {
             self.auto_pending = true;
+            self.st.update.stage = Stage::Deferred;
             self.after(Tick::Look, 0);
             return;
         }
@@ -2376,12 +2418,67 @@ impl App {
             }
         }
         self.st.cfg.repair();
-        let now = self.st.cfg.clone();
-        if was == now {
+        if was == self.st.cfg {
             return;
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        self.changed(was);
+    }
+
+    pub fn customize(&mut self, f: impl FnOnce(&mut Config)) {
+        let Some(session) = self.st.editor.as_mut() else { return self.set(f) };
+        let was = self.st.cfg.clone();
+        session.edit(&mut self.st.cfg, f);
+        if was != self.st.cfg {
+            self.changed(was);
+        }
+    }
+
+    fn cancel_editor(&mut self) {
+        let Some(session) = self.st.editor.take() else { return };
+        self.st.field = None;
+        if matches!(self.grab, crate::input::Grab::Slide(..)) {
+            win::capture(None);
+            self.let_go();
+        }
+        let was = self.st.cfg.clone();
+        session.cancel(&mut self.st.cfg);
+        if was != self.st.cfg {
+            self.changed(was);
+        }
+    }
+
+    pub fn theme_command(&mut self, cmd: smooth_core::themes::Command) {
+        use smooth_core::themes::Command;
+        if matches!(cmd, Command::Cancel) {
+            return self.close(true);
+        }
+        self.set_field(None);
+        let name = self.st.draft(Field::ThemeName).to_string();
+        let Some(session) = self.st.editor.as_mut() else { return };
+        if matches!(cmd, Command::Apply) {
+            if let Err(e) = session.apply(&self.st.cfg, &file("config.toml")) {
+                self.dirty |= topic::VIEW;
+                self.say(tr("That did not work"), &e.to_string());
+                return;
+            }
+            self.unsaved.config = false;
+            self.st.editor = None;
+            return self.close(true);
+        }
+        let was = self.st.cfg.clone();
+        session.command(&mut self.st.cfg, cmd, &name);
+        self.st.drafts.insert(Field::Font, TextBox::new(&self.st.cfg.look.font));
+        for &i in &self.st.cfg.bar.order {
+            let label = self.st.cfg.menu.widgets.get(&i).map_or("", |style| style.label.as_str());
+            self.st.drafts.insert(Field::WidgetLabel(i), TextBox::new(label));
+        }
+        self.changed(was);
+    }
+
+    fn changed(&mut self, was: Config) {
+        let now = self.st.cfg.clone();
         let transitions = |c: &Config| (c.bar.animate_panels, c.bar.animate_content, c.bar.animate_notch, c.bar.press_feedback);
         if was.bar.visual_preset != now.bar.visual_preset || was.menu.active_app != now.menu.active_app {
             self.refresh_menu();
@@ -2389,7 +2486,7 @@ impl App {
         if bounce_changed(&was, &now) {
             self.stop_hops();
         }
-        if was.look != now.look || was.general.language != now.general.language || transitions(&was) != transitions(&now) {
+        if was.look != now.look || was.bar.visual_preset != now.bar.visual_preset || was.general.language != now.general.language || transitions(&was) != transitions(&now) {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
             }
@@ -2400,7 +2497,7 @@ impl App {
             self.after(Tick::Restyle, 25);
         }
         if was.general.size != now.general.size || was.bar.edges() != now.bar.edges() || was.bar.dock_edge != now.bar.dock_edge || was.bar.all_screens != now.bar.all_screens {
-            let open = self.shown.panel.clone();
+            let open = self.shown.panel.clone().filter(|p| p.what != What::Settings(Page::ThemeEditor) || self.st.editor.is_some());
             self.start_over();
             // Stay in the settings while trying things out.
             if let Some(p) = open {
@@ -2441,9 +2538,13 @@ impl App {
             self.st.notes_denied = false;
         }
         if was.alerts.agents != now.alerts.agents {
+            self.cancel(Tick::Agents);
+            (self.agents_at, self.st.agents) = (None, None);
+            self.dirty |= topic::APPS | topic::PILL;
             self.after(Tick::Agents, 0);
         }
         if !was.ai.same_sources(&now.ai) {
+            self.cancel(Tick::Limits);
             self.st.accounts.clear();
             self.st.found = Default::default();
             self.used_up.clear();
@@ -2504,7 +2605,8 @@ impl App {
         let st = &self.st;
         let mut ok = true;
         if u.config {
-            ok &= st.cfg.save(&file("config.toml")).is_ok();
+            let committed = st.editor.as_ref().map(|s| s.committed(&st.cfg));
+            ok &= committed.as_ref().unwrap_or(&st.cfg).save(&file("config.toml")).is_ok();
         }
         if u.todos {
             ok &= store::save(&file("todos.json"), &st.todos).is_ok();
@@ -2632,6 +2734,30 @@ mod tests {
         assert_eq!(b.advance(now, d, true, true), None);
         assert_eq!(b.advance(now + d, d, true, true), Some(Poke::Launch(d)));
         assert_eq!(b.advance(now + 2 * d, d, true, true), Some(Poke::Settle));
+    }
+    #[test]
+    fn disabled_ai_never_schedules_or_runs_a_pending_probe() {
+        let mut c = Config::default();
+        (c.ai.t3, c.ai.claude, c.ai.codex, c.alerts.agents) = (false, false, false, Agents::Off);
+        let (link, rx) = jobs::Link::new(0);
+        let sentinel = Some((u64::MAX, std::time::UNIX_EPOCH));
+        let mut stamp = sentinel;
+        for t in [Tick::Agents, Tick::Limits].into_iter().cycle().take(120) {
+            assert!(!poll_enabled(&c, false, t));
+            assert_eq!(poll_ai(&c, false, t, &link, &mut stamp), None);
+        }
+        assert_eq!(stamp, sentinel);
+        drop(link);
+        // A worker retains a sender until it posts its result.
+        assert!(matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)));
+        c.ai.codex = true;
+        assert!(poll_enabled(&c, false, Tick::Limits));
+        assert!(!poll_enabled(&c, false, Tick::Agents));
+        c.alerts.agents = Agents::Needed;
+        assert!(poll_enabled(&c, false, Tick::Agents));
+        for t in [Tick::Agents, Tick::Limits] {
+            assert!(!poll_enabled(&c, true, t));
+        }
     }
     #[test]
     fn settings_still_have_a_monitor_after_dpi_primary_and_hotplug_changes() {

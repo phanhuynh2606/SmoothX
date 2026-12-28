@@ -8,6 +8,7 @@ use smooth_core::date::minutes;
 use smooth_core::i18n::{plural, tr};
 use smooth_core::profiles::{Preset, Profile};
 use smooth_core::release::Version;
+use smooth_core::themes::{Command, Section};
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -23,6 +24,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Motion => (g::PLAY, tr("Motion")),
         Page::Displays => (g::SCREEN, tr("Displays")),
+        Page::ThemeEditor => (g::EDIT, tr("Theme editor")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
         Page::Home => (g::HOME, tr("Home panel")),
@@ -75,6 +77,30 @@ pub fn draw(ui: &mut Ui, p: Page) {
     }
     ui.text(page(p).1, head, 20.0, 600, c.text);
     a.cut_top(8.0);
+    if p == Page::ThemeEditor {
+        let section = ui.st.editor.as_ref().map(|s| s.section).unwrap_or_default();
+        for row in Section::ALL.chunks(3) {
+            let tabs = row.iter().map(|&s| (section_name(s), s == section, Act::ThemeEdit(Command::Section(s)))).collect::<Vec<_>>();
+            ui.segments(a.cut_top(36.).inset(0., 2.), &tabs);
+        }
+        let mut actions = a.cut_bottom(42.).inset(0., 4.);
+        if let Some(error) = ui.st.editor.as_ref().and_then(|s| s.error.as_ref()) {
+            ui.text(&format!("{} · {error}", tr("That did not work")), a.cut_bottom(28.), 13., 500, c.bad);
+        }
+        for (name, cmd, kind) in [
+            (tr("Apply"), Command::Apply, Kind::Primary),
+            (tr("Cancel"), Command::Cancel, Kind::Normal),
+            (tr("Reset"), Command::Reset, Kind::Quiet),
+            (tr("Redo"), Command::Redo, Kind::Quiet),
+            (tr("Undo"), Command::Undo, Kind::Quiet),
+        ] {
+            if section == Section::Saved && matches!(cmd, Command::Reset) {
+                continue;
+            }
+            let width = (ui.p.measure(name, 13., 600) + 30.).max(78.).min((a.w / 5.).max(1.));
+            ui.button(actions.cut_right(width).inset(2., 0.), None, name, kind, Act::ThemeEdit(cmd));
+        }
+    }
     // Measure the page by laying it out without painting.
     let h = {
         let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true };
@@ -133,6 +159,7 @@ impl List<'_, '_, '_> {
         if let Some(q) = self.row(title, "", 250.0) {
             let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
             let label = match slide {
+                Slide::Opacity | Slide::Rim | Slide::PanelScale | Slide::BarScale => format!("{value:.0}%"),
                 Slide::MaxHops => format!("{value:.0}"),
                 Slide::BounceSpeed | Slide::MagnifyScale => format!("{value:.2}×"),
                 Slide::MagnifyRange => format!("{value:.0}"),
@@ -225,6 +252,7 @@ fn rows(l: &mut List, p: Page) {
     let st = l.ui.st;
     let cfg = &st.cfg;
     match p {
+        Page::ThemeEditor => editor(l),
         Page::General => {
             l.section(tr("Profiles"));
             profiles(l);
@@ -247,26 +275,13 @@ fn rows(l: &mut List, p: Page) {
             appearance(l);
             l.section(tr("Theme presets"));
             presets(l);
-            l.section(tr("Glass"));
-            l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
-            l.pick(
-                tr("Background"),
-                tr("Live blurs what is behind; wallpaper costs less"),
-                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
-            );
-            if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
-                let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
-                l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
-            }
-            if cfg.bar.menu_bar() {
-                l.slider(tr("Blur"), cfg.menu.blur as f32, 0.0, 24.0, Slide::Blur);
-                l.toggle(tr("Highlight"), "", cfg.menu.highlight, |c| c.menu.highlight ^= true);
-            }
-            accent(l, None);
-            l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
+            glass_controls(l);
+
+            color_controls(l);
+
             l.section(tr("Motion"));
-            l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
-            l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
+            motion_style(l);
+
             l.toggle(tr("Scroll long titles"), "", cfg.look.marquee, |c| c.look.marquee ^= true);
             l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
             if !st.look.animations {
@@ -274,17 +289,12 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Motion => {
-            let b = &cfg.bar;
             l.section(tr("Dock"));
-            l.toggle(tr("Bounce on app launch"), "", cfg.launch_bounce(), |c| c.bar.launch_bounce = Some(!c.launch_bounce()));
-            l.slider(tr("Height"), b.bounce_height as f32, 6.0, 36.0, Slide::BounceHeight);
-            l.slider(tr("Speed"), b.bounce_speed, 0.5, 2.0, Slide::BounceSpeed);
-            l.slider(tr("Maximum hops"), b.max_hops as f32, 1.0, 12.0, Slide::MaxHops);
+            bounce_controls(l);
+
             l.section(tr("Motion"));
-            l.toggle(tr("Panels"), "", b.animate_panels, |c| c.bar.animate_panels ^= true);
-            l.toggle(tr("Page transitions"), "", b.animate_content, |c| c.bar.animate_content ^= true);
-            l.toggle(tr("Notch"), "", b.animate_notch, |c| c.bar.animate_notch ^= true);
-            l.toggle(tr("Press feedback"), "", b.press_feedback, |c| c.bar.press_feedback ^= true);
+            panel_controls(l);
+
             if !st.look.animations {
                 l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
             }
@@ -423,18 +433,14 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle(tr("Recycle Bin"), "", b.recycle_bin, |c| c.bar.recycle_bin ^= true);
             l.toggle(tr("Recently closed apps"), "", b.show_recent, |c| c.bar.show_recent ^= true);
-            l.pick(tr("Running indicator"), "", picks!(b.indicator,bar.indicator;tr("Auto")=>Indicator::Auto,tr("Dot")=>Indicator::Dot,tr("Line")=>Indicator::Pill,tr("Off")=>Indicator::Hidden));
-            accent(l, Some(Island::Apps));
+            indicator_controls(l);
+
             l.toggle(tr("Attention badge"), "", b.attention, |c| c.bar.attention ^= true);
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
-            l.slider(tr("App icon size"), cfg.bar.icon_size, Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX, Slide::IconSize);
+            dock_controls(l);
             l.toggle(tr("Bounce on app launch"), "", cfg.launch_bounce(), |c| c.bar.launch_bounce = Some(!c.launch_bounce()));
-            l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
-            if b.magnify {
-                l.slider(tr("Magnification"), b.magnify_scale, 1.0, 2.0, Slide::MagnifyScale);
-                l.slider(tr("Neighbouring icons"), b.magnify_range as f32, 1.0, 5.0, Slide::MagnifyRange);
-            }
+
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
             for id in &cfg.bar.hidden_apps {
                 let k = id.clone();
@@ -646,10 +652,13 @@ fn rows(l: &mut List, p: Page) {
             let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
             match (&u.stage, u.newer()) {
                 (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
-                (_, Some(r)) => l.button(&title, &tr("SmoothX {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
+                (Stage::Missing, _) => l.button(&title, tr("No matching release"), tr("Look again"), Act::LookForUpdate),
+                (Stage::RolledBack, _) => l.button(&title, tr("Update rolled back"), tr("Look again"), Act::LookForUpdate),
+                (Stage::Deferred, _) => l.button(&title, tr("Update deferred"), tr("See what is new"), Act::Open(What::Update)),
                 (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
                 (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
-                (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
+                (Stage::Rest, Some(r)) => l.button(&title, &tr("SmoothX {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
+                (Stage::Rest, None) if u.release.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
                 (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
             }
             l.pick(
@@ -700,57 +709,11 @@ fn profiles(l: &mut List) {
 }
 
 fn menu_settings(l: &mut List) {
-    let cfg = &l.ui.st.cfg;
-    let m = &cfg.menu;
-    let preset = cfg.bar.visual_preset;
-    let w = l.ui.ctx.w;
-    let max = m.max_margin(w);
-    l.slider(tr("Thickness"), m.thickness as f32, 32.0, 52.0, Slide::Thickness);
-    if max > 0.0 {
-        l.slider(tr("Margin"), m.margin(preset, w), 0.0, max, Slide::Margin(max));
-    }
-    l.slider(tr("Corner radius"), m.radius(preset).min(m.thickness as f32 / 2.0), 0.0, (m.thickness as f32 / 2.0).min(24.0), Slide::EndRadius);
-    if preset == VisualPreset::Custom {
-        l.toggle(tr("Active app"), "", m.active_app, |c| c.menu.active_app ^= true);
-    }
-    l.section(tr("Notch"));
-    let r = l.a.cut_top(44.0).inset(0.0, 4.0);
-    if !l.dry {
-        let modes = [(tr("Off"), Notch::Off), (tr("Active only"), Notch::ActiveOnly), (tr("Always visible"), Notch::Always)]
-            .map(|(name, mode)| (name.into(), mode == m.notch, Act::Set(Rc::new(move |c| c.menu.notch = mode))));
-        l.ui.segments(r, &modes);
-    }
-    if m.notch != Notch::Off {
-        l.slider(tr("Width"), m.width as f32, 120.0, 400.0, Slide::NotchWidth);
-        let min = m.thickness + 12;
-        l.slider(tr("Height"), m.notch_height(), min as f32, 90.0, Slide::NotchHeight(min));
-        l.slider(tr("Curve"), m.curve as f32, 0.0, 22.0, Slide::Curve);
-        l.toggle(tr("Music"), "", m.music, |c| c.menu.music ^= true);
-        l.toggle(tr("Timer"), "", m.timer, |c| c.menu.timer ^= true);
-        l.toggle(tr("Volume"), "", m.volume, |c| c.menu.volume ^= true);
-        l.toggle(tr("Calendar"), "", m.calendar, |c| c.menu.calendar ^= true);
-        l.toggle(tr("Notifications"), "", m.notifications, |c| c.menu.notifications ^= true);
-        l.toggle(tr("Download"), "", m.downloads, |c| c.menu.downloads ^= true);
-    }
-    l.section(tr("Islands"));
-    l.pick(tr("Clock"), "", picks!(m.clock,menu.clock;tr("Left")=>Zone::Left,tr("Center")=>Zone::Center,tr("Right")=>Zone::Right));
-    l.pick(tr("Battery"), "", picks!(m.battery,menu.battery;tr("Left")=>Zone::Left,tr("Center")=>Zone::Center,tr("Right")=>Zone::Right));
-    for &i in &cfg.bar.order {
-        if matches!(i, Island::Apps | Island::Pill | Island::ShowDesktop) {
-            continue;
-        }
-        zones(l, i, None);
-        if matches!(i, Island::Status | Island::Tray) {
-            continue;
-        }
-        let style = m.widgets.get(&i).cloned().unwrap_or_default();
-        let icons = [(tr("Auto"), WidgetIcon::Auto), ("★", WidgetIcon::Star), (tr("Hidden"), WidgetIcon::Hidden)]
-            .map(|(name, v)| (name.into(), style.icon == v, Act::Set(Rc::new(move |c| c.menu.widgets.entry(i).or_default().icon = v))));
-        l.choose(tr("Icon"), island_name(i), &icons);
-        l.field(tr("Label"), island_name(i), Field::WidgetLabel(i), island_name(i));
-        l.switch(tr("Compact"), island_name(i), style.compact, Act::Set(Rc::new(move |c| c.menu.widgets.entry(i).or_default().compact = !style.compact)));
-        accent(l, Some(i));
-    }
+    menu_controls(l);
+
+    notch_controls(l);
+
+    widget_controls(l);
 }
 
 fn zones(l: &mut List, i: Island, monitor: Option<isize>) {
@@ -764,7 +727,7 @@ fn zones(l: &mut List, i: Island, monitor: Option<isize>) {
 }
 
 fn appearance(l: &mut List) {
-    let choices = l.a.cut_top(38.0);
+    let mut choices = l.a.cut_top(72.0);
     let mut row = l.a.cut_top(80.0).inset(0.0, 6.0);
     if l.dry {
         return;
@@ -778,34 +741,50 @@ fn appearance(l: &mut List) {
                 VisualPreset::SmoothX => "SmoothX",
                 VisualPreset::MacBookPro => "MacBook Pro",
                 VisualPreset::LiquidGlass => "Liquid Glass",
+                VisualPreset::Classic => tr("Classic"),
+                VisualPreset::Minimal => tr("Minimal"),
                 VisualPreset::Custom => tr("Custom"),
             };
-            (name.into(), preset == sample.visual_preset, Act::Preview(Some(preset)))
+            let act = if ui.st.editor.is_some() { Act::Set(Rc::new(move |c| c.bar.visual_preset = preset)) } else { Act::Preview(Some(preset)) };
+            (name.into(), preset == sample.visual_preset, act)
         })
         .collect::<Vec<_>>();
-    ui.segments(choices, &items);
+    for row in items.chunks(3) {
+        ui.segments(choices.cut_top(36.).inset(0., 2.), row);
+    }
 
-    let mut screen = row.cut_left(row.w * 0.55);
+    let mut screen = row.cut_left(if ui.st.editor.is_some() { row.w } else { row.w * 0.55 });
+    let minimal = sample.visual_preset == VisualPreset::Minimal;
     ui.p.fill_gradient(screen, 9.0, &[(0.0, ui.c.track), (1.0, ui.c.accent.alpha(0.45))], true);
     screen = screen.inset(8.0, 6.0);
     for &edge in sample.edges() {
         let mut strip = if edge == Edge::Top { screen.cut_top(18.0) } else { screen.cut_bottom(18.0) };
         if sample.dual_bar() && edge == Edge::Bottom {
-            strip = strip.center(strip.w * 0.5, strip.h);
+            strip = if minimal { strip.center(strip.w * 0.36, 14.) } else { strip.center(strip.w * 0.5, strip.h) };
         }
         if sample.menu_bar() && edge == Edge::Top {
             let m = &ui.st.cfg.menu;
             strip = strip.inset(m.margin(sample.visual_preset, ui.ctx.w) * 0.2, 0.0);
+            if minimal {
+                strip.h = 14.;
+            }
             ui.p.fill(strip, m.radius(sample.visual_preset) * 0.375, ui.c.raised);
-            if m.notch == Notch::Always {
+            ui.text("16:29", strip.inset(8., 0.), 10., 500, ui.c.text);
+            for j in 0..if minimal { 2 } else { 5 } {
+                ui.p.circle(strip.right() - 9. - j as f32 * 10., strip.cy(), 2.5, ui.c.text);
+            }
+            if m.notch_for(sample.visual_preset) == Notch::Always {
                 let notch = rect(strip.cx() - m.width as f32 * 0.15, strip.y - 5.0, m.width as f32 * 0.3, 24.0);
                 ui.p.inner(notch, |p| p.notch(m.curve as f32 * 0.3, smooth_core::color::Color::BLACK));
             }
             continue;
         }
         ui.p.fill(strip, sample.corner_radius() * 0.375, ui.c.raised);
+        if sample.visual_preset == VisualPreset::Classic {
+            ui.p.fill(rect(strip.cx() + 9., strip.y + 2., 1., strip.h - 4.), 0., ui.c.dim);
+        }
         for i in -2..=2 {
-            ui.p.circle(strip.cx() + i as f32 * 18.0, strip.cy(), 4.0, ui.c.accent);
+            ui.p.circle(strip.cx() + i as f32 * if minimal { 13. } else { 18. }, strip.cy(), if minimal { 3. } else { 4. }, ui.c.accent);
         }
     }
     if ui.st.preview.is_some() {
@@ -899,4 +878,210 @@ fn accent(l: &mut List, target: Option<Island>) {
 fn short_url(u: &str) -> String {
     let host = u.split("//").nth(1).unwrap_or(u).split('/').next().unwrap_or(u);
     format!("{host}/…")
+}
+fn glass_controls(l: &mut List) {
+    let cfg = &l.ui.st.cfg;
+    l.section(tr("Glass"));
+    l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
+    l.pick(
+        tr("Background"),
+        tr("Live blurs what is behind; wallpaper costs less"),
+        picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
+    );
+    if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
+        let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+        l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
+    }
+    if cfg.bar.menu_bar() {
+        l.slider(tr("Blur"), cfg.menu.blur as f32, 0.0, 24.0, Slide::Blur);
+        l.toggle(tr("Highlight"), "", cfg.menu.highlight, |c| c.menu.highlight ^= true);
+    }
+    l.slider(tr("Opacity"), cfg.look.opacity as f32, 30., 100., Slide::Opacity);
+    l.slider(tr("Rim"), cfg.look.rim as f32, 0., 200., Slide::Rim);
+    ink(l, true);
+    l.slider(tr("Spread"), cfg.look.spread as f32, 8., 64., Slide::Spread);
+    l.slider(tr("Offset"), cfg.look.offset as f32, -18., 18., Slide::Offset);
+}
+fn color_controls(l: &mut List) {
+    let cfg = &l.ui.st.cfg;
+    accent(l, None);
+    l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
+    ink(l, false);
+    l.slider(tr("Size"), cfg.look.bar_scale as f32, 85., 115., Slide::BarScale);
+    l.pick(tr("Weight"), tr("Bar"), picks!(cfg.look.bar_weight,look.bar_weight;tr("Auto")=>0,"400"=>400,"500"=>500,"600"=>600,"700"=>700));
+    l.slider(tr("Panels"), cfg.look.panel_scale as f32, 85., 115., Slide::PanelScale);
+    l.pick(tr("Weight"), tr("Panels"), picks!(cfg.look.panel_weight,look.panel_weight;tr("Auto")=>0,"400"=>400,"500"=>500,"600"=>600,"700"=>700));
+}
+fn motion_style(l: &mut List) {
+    let cfg = &l.ui.st.cfg;
+    l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
+    l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
+}
+fn bounce_controls(l: &mut List) {
+    let cfg = &l.ui.st.cfg;
+    let b = &cfg.bar;
+    l.toggle(tr("Bounce on app launch"), "", cfg.launch_bounce(), |c| c.bar.launch_bounce = Some(!c.launch_bounce()));
+    l.slider(tr("Height"), b.bounce_height as f32, 6.0, 36.0, Slide::BounceHeight);
+    l.slider(tr("Speed"), b.bounce_speed, 0.5, 2.0, Slide::BounceSpeed);
+    l.slider(tr("Maximum hops"), b.max_hops as f32, 1.0, 12.0, Slide::MaxHops);
+}
+fn panel_controls(l: &mut List) {
+    let b = &l.ui.st.cfg.bar;
+    l.toggle(tr("Panels"), "", b.animate_panels, |c| c.bar.animate_panels ^= true);
+    l.toggle(tr("Page transitions"), "", b.animate_content, |c| c.bar.animate_content ^= true);
+    l.toggle(tr("Notch"), "", b.animate_notch, |c| c.bar.animate_notch ^= true);
+    l.toggle(tr("Press feedback"), "", b.press_feedback, |c| c.bar.press_feedback ^= true);
+}
+fn indicator_controls(l: &mut List) {
+    let b = &l.ui.st.cfg.bar;
+    l.pick(tr("Running indicator"), "", picks!(b.indicator,bar.indicator;tr("Auto")=>Indicator::Auto,tr("Dot")=>Indicator::Dot,tr("Line")=>Indicator::Pill,tr("Off")=>Indicator::Hidden));
+    accent(l, Some(Island::Apps));
+}
+fn dock_controls(l: &mut List) {
+    let cfg = &l.ui.st.cfg;
+    let b = &cfg.bar;
+    l.slider(tr("App icon size"), cfg.bar.icon_size, Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX, Slide::IconSize);
+
+    l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
+    if b.magnify {
+        l.slider(tr("Magnification"), b.magnify_scale, 1.0, 2.0, Slide::MagnifyScale);
+        l.slider(tr("Neighbouring icons"), b.magnify_range as f32, 1.0, 5.0, Slide::MagnifyRange);
+    }
+}
+fn menu_controls(l: &mut List) {
+    let cfg = &l.ui.st.cfg;
+    let m = &cfg.menu;
+    let preset = cfg.bar.visual_preset;
+    let w = l.ui.ctx.w;
+    let max = m.max_margin(w);
+    l.slider(tr("Thickness"), m.thickness as f32, 32.0, 52.0, Slide::Thickness);
+    if max > 0.0 {
+        l.slider(tr("Margin"), m.margin(preset, w), 0.0, max, Slide::Margin(max));
+    }
+    l.slider(tr("Corner radius"), m.radius(preset).min(m.thickness as f32 / 2.0), 0.0, (m.thickness as f32 / 2.0).min(24.0), Slide::EndRadius);
+    if preset == VisualPreset::Custom {
+        l.toggle(tr("Active app"), "", m.active_app, |c| c.menu.active_app ^= true);
+    }
+}
+fn notch_controls(l: &mut List) {
+    let m = &l.ui.st.cfg.menu;
+    l.section(tr("Notch"));
+    let r = l.a.cut_top(44.0).inset(0.0, 4.0);
+    if !l.dry {
+        let modes = [(tr("Off"), Notch::Off), (tr("Active only"), Notch::ActiveOnly), (tr("Always visible"), Notch::Always)]
+            .map(|(name, mode)| (name.into(), mode == m.notch, Act::Set(Rc::new(move |c| c.menu.notch = mode))));
+        l.ui.segments(r, &modes);
+    }
+    if m.notch != Notch::Off {
+        l.slider(tr("Width"), m.width as f32, 120.0, 400.0, Slide::NotchWidth);
+        let min = m.thickness + 12;
+        l.slider(tr("Height"), m.notch_height(), min as f32, 90.0, Slide::NotchHeight(min));
+        l.slider(tr("Curve"), m.curve as f32, 0.0, 22.0, Slide::Curve);
+        l.toggle(tr("Music"), "", m.music, |c| c.menu.music ^= true);
+        l.toggle(tr("Timer"), "", m.timer, |c| c.menu.timer ^= true);
+        l.toggle(tr("Volume"), "", m.volume, |c| c.menu.volume ^= true);
+        l.toggle(tr("Calendar"), "", m.calendar, |c| c.menu.calendar ^= true);
+        l.toggle(tr("Notifications"), "", m.notifications, |c| c.menu.notifications ^= true);
+        l.toggle(tr("Download"), "", m.downloads, |c| c.menu.downloads ^= true);
+    }
+}
+fn widget_controls(l: &mut List) {
+    let cfg = &l.ui.st.cfg;
+    let m = &cfg.menu;
+    l.section(tr("Islands"));
+    l.pick(tr("Clock"), "", picks!(m.clock,menu.clock;tr("Left")=>Zone::Left,tr("Center")=>Zone::Center,tr("Right")=>Zone::Right));
+    l.pick(tr("Battery"), "", picks!(m.battery,menu.battery;tr("Left")=>Zone::Left,tr("Center")=>Zone::Center,tr("Right")=>Zone::Right));
+    for &i in &cfg.bar.order {
+        if matches!(i, Island::Apps | Island::Pill | Island::ShowDesktop) {
+            continue;
+        }
+        zones(l, i, None);
+        if matches!(i, Island::Status | Island::Tray) {
+            continue;
+        }
+        let style = m.widgets.get(&i).cloned().unwrap_or_default();
+        let icons = [(tr("Auto"), WidgetIcon::Auto), ("★", WidgetIcon::Star), (tr("Hidden"), WidgetIcon::Hidden)]
+            .map(|(name, v)| (name.into(), style.icon == v, Act::Set(Rc::new(move |c| c.menu.widgets.entry(i).or_default().icon = v))));
+        l.choose(tr("Icon"), island_name(i), &icons);
+        l.field(tr("Label"), island_name(i), Field::WidgetLabel(i), island_name(i));
+        l.switch(tr("Compact"), island_name(i), style.compact, Act::Set(Rc::new(move |c| c.menu.widgets.entry(i).or_default().compact = !style.compact)));
+        accent(l, Some(i));
+    }
+}
+fn ink(l: &mut List, shadow: bool) {
+    let look = &l.ui.st.cfg.look;
+    let current = if shadow { &look.shadow } else { &look.text };
+    let title = if shadow { tr("Shadow") } else { tr("Texts") };
+    let Some(mut row) = l.row(title, "", 310.) else { return };
+    for hex in ["", "#000000", "#ffffff", "#13223a", "#3d275e", "#cbe4ff", "#ffd8ac", "#8ee7c4"] {
+        let r = row.cut_right(36.).center(28., 28.);
+        let c = l.ui.c;
+        l.ui.p.circle(r.cx(), r.cy(), 10., smooth_core::color::Color::parse(hex).unwrap_or(c.track));
+        if hex.is_empty() {
+            l.ui.center("A", r, 12., 600, c.text);
+        }
+        if current == hex {
+            l.ui.p.ring(r.cx(), r.cy(), 13., 2., 1., c.accent, c.accent);
+        }
+        l.ui.spot(r, if hex.is_empty() { tr("Auto") } else { hex }, 12., Act::Set(Rc::new(move |c| if shadow { c.look.shadow = hex.into() } else { c.look.text = hex.into() })));
+    }
+}
+fn section_name(s: Section) -> String {
+    match s {
+        Section::Menu => tr("Menu Bar").into(),
+        Section::Dock => tr("Dock").into(),
+        Section::Notch => tr("Notch").into(),
+        Section::Glass => format!("{} · {}", tr("Glass"), tr("Shadow")),
+        Section::Colors => format!("{} · {}", tr("Colours"), tr("Typeface")),
+        Section::Animation => tr("Motion").into(),
+        Section::Widgets => tr("Islands").into(),
+        Section::Panels => tr("Panels").into(),
+        Section::Saved => tr("Saved themes").into(),
+    }
+}
+fn editor(l: &mut List) {
+    let st = l.ui.st;
+    let Some(session) = &st.editor else { return };
+    match session.section {
+        Section::Menu => {
+            appearance(l);
+            menu_controls(l);
+        }
+        Section::Notch => notch_controls(l),
+        Section::Dock => {
+            dock_controls(l);
+            indicator_controls(l);
+        }
+        Section::Glass => glass_controls(l),
+        Section::Colors => color_controls(l),
+        Section::Animation => {
+            motion_style(l);
+            bounce_controls(l);
+        }
+        Section::Widgets => widget_controls(l),
+        Section::Panels => {
+            l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), st.cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
+            panel_controls(l);
+        }
+        Section::Saved => {
+            l.field(tr("Theme"), "", Field::ThemeName, tr("Theme"));
+            if session.invalid {
+                l.note(tr("Invalid or duplicate name"));
+            }
+            l.button(tr("Appearance"), "", tr("Save"), Act::ThemeEdit(Command::Save));
+            for name in st.cfg.themes.saved.keys() {
+                let confirm = session.confirm.as_ref() == Some(name);
+                let mut actions = vec![(tr("Choose").into(), st.cfg.themes.active.as_ref() == Some(name), Act::ThemeEdit(Command::Select(name.clone())))];
+                if !confirm {
+                    actions.push((tr("Duplicate").into(), false, Act::ThemeEdit(Command::Duplicate(name.clone()))));
+                    actions.push((tr("Rename").into(), false, Act::ThemeEdit(Command::Rename(name.clone()))));
+                }
+                actions.push((tr("Delete").into(), false, Act::ThemeEdit(if confirm { Command::Delete(name.clone()) } else { Command::Confirm(name.clone()) })));
+                if confirm {
+                    actions[0] = (tr("Cancel").into(), false, Act::ThemeEdit(Command::Section(Section::Saved)));
+                }
+                l.choose(name, if confirm { tr("Confirm deletion") } else { "" }, &actions);
+            }
+        }
+    }
 }

@@ -20,3 +20,4 @@
 @add_seconds = s, sec, secs, second, seconds
 @add_timer = timer
 @ Dock, motion, display, Control Center and shortcut labels use the English source strings.
+@ Theme editor, presets and update status use English source strings.

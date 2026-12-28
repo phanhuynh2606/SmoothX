@@ -157,6 +157,7 @@ pub fn key(st: &State, w: &What) -> Key {
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start(l) => (format!("start{l:?}{}", st.draft(Field::Search).is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
+        What::Settings(Page::ThemeEditor) => ("settings".into(), format!("theme{:?}", st.editor.as_ref().map(|e| e.section))),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         w => (format!("{w:?}"), String::new()),
     };
@@ -207,7 +208,7 @@ pub fn radius(st: &State, w: &What, h: f32) -> f32 {
     match w {
         What::Island(Island::Pill) if st.cfg.bar.menu_bar() => 0.0,
         What::Island(Island::Status) if st.cfg.bar.menu_bar() => st.cfg.menu.radius(st.cfg.bar.visual_preset).min(h / 2.0),
-        What::Island(Island::Apps) => st.cfg.bar.island_radius(40.0) * (st.cfg.bar.icon_size + 14.0).max(40.0) / 40.0,
+        What::Island(Island::Apps) => st.cfg.bar.island_radius(40.0) * (st.cfg.bar.dock_icon() + 14.0).max(40.0) / 40.0,
         What::Island(_) => st.cfg.bar.island_radius(h),
         What::Menu(_) => panel_pad(st),
         What::Home | What::Widget(Island::Notes) | What::Quick(_) if st.cfg.bar.menu_bar() => (panel_pad(st) + 8.).min(h * 0.5),

@@ -430,6 +430,9 @@ impl App {
         win::capture(Some(h));
         self.grab = match (&spot.act, button) {
             (Act::Slide(s), Button::Left) => {
+                if let Some(editor) = &mut self.st.editor {
+                    editor.drag(true);
+                }
                 let thick = spot.r.h > 26.0;
                 self.slide(s, r, thick, x);
                 Grab::Slide(s.clone(), r, thick)
@@ -613,26 +616,35 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
-            Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
-            Slide::Thickness => self.set(|c| c.menu.thickness = (32.0 + 20.0 * v).round() as u8),
-            Slide::Margin(max) => self.set(|c| c.menu.margin = Some((max * v).round() as u8)),
-            Slide::EndRadius => self.set(|c| c.menu.radius = Some(((c.menu.thickness as f32 / 2.0).min(24.0) * v).round() as u8)),
-            Slide::NotchWidth => self.set(|c| c.menu.width = (120.0 + 280.0 * v).round() as u16),
-            Slide::NotchHeight(min) => self.set(|c| c.menu.height = (*min as f32 + (90 - min) as f32 * v).round() as u8),
-            Slide::Curve => self.set(|c| c.menu.curve = (22.0 * v).round() as u8),
-            Slide::Blur => self.set(|c| c.menu.blur = (24.0 * v).round() as u8),
-            Slide::Radius => self.set(|c| c.bar.radius = (Bar::RADIUS_MAX * v).round()),
-            Slide::BounceHeight => self.set(|c| c.bar.bounce_height = (6.0 + 30.0 * v).round() as u8),
-            Slide::BounceSpeed => self.set(|c| c.bar.bounce_speed = 0.5 + (v * 30.0).round() / 20.0),
-            Slide::MaxHops => self.set(|c| c.bar.max_hops = 1 + (11.0 * v).round() as u8),
-            Slide::DisplayThickness(name) => self.set(|c| c.menu.displays.entry(name.clone()).or_default().thickness = Some((32.0 + 20.0 * v).round() as u8)),
-            Slide::MagnifyScale => self.set(|c| c.bar.magnify_scale = 1.0 + (v * 20.0).round() / 20.0),
-            Slide::MagnifyRange => self.set(|c| c.bar.magnify_range = 1 + (v * 4.0).round() as u8),
-            Slide::RevealDelay => self.set(|c| c.bar.reveal_delay_ms = (v * Bar::MAX_DELAY as f32).round() as u16),
-            Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
+            Slide::Opacity => self.customize(|c| c.look.opacity = (30. + v * 70.).round() as u8),
+            Slide::Rim => self.customize(|c| c.look.rim = (200. * v).round() as u8),
+            Slide::Spread => self.customize(|c| c.look.spread = (8. + v * 56.).round() as u8),
+            Slide::Offset => self.customize(|c| c.look.offset = (-18. + v * 36.).round() as i8),
+            Slide::BarScale => self.customize(|c| c.look.bar_scale = (85. + v * 30.).round() as u8),
+            Slide::PanelScale => self.customize(|c| c.look.panel_scale = (85. + v * 30.).round() as u8),
+            Slide::Tint => self.customize(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Thickness => self.customize(|c| c.menu.thickness = (32.0 + 20.0 * v).round() as u8),
+            Slide::Margin(max) => self.customize(|c| c.menu.margin = Some((max * v).round() as u8)),
+            Slide::EndRadius => self.customize(|c| c.menu.radius = Some(((c.menu.thickness as f32 / 2.0).min(24.0) * v).round() as u8)),
+            Slide::NotchWidth => self.customize(|c| c.menu.width = (120.0 + 280.0 * v).round() as u16),
+            Slide::NotchHeight(min) => self.customize(|c| c.menu.height = (*min as f32 + (90 - min) as f32 * v).round() as u8),
+            Slide::Curve => self.customize(|c| c.menu.curve = (22.0 * v).round() as u8),
+            Slide::Blur => self.customize(|c| c.menu.blur = (24.0 * v).round() as u8),
+            Slide::Radius => self.customize(|c| c.bar.radius = (Bar::RADIUS_MAX * v).round()),
+            Slide::BounceHeight => self.customize(|c| c.bar.bounce_height = (6.0 + 30.0 * v).round() as u8),
+            Slide::BounceSpeed => self.customize(|c| c.bar.bounce_speed = 0.5 + (v * 30.0).round() / 20.0),
+            Slide::MaxHops => self.customize(|c| c.bar.max_hops = 1 + (11.0 * v).round() as u8),
+            Slide::DisplayThickness(name) => self.customize(|c| c.menu.displays.entry(name.clone()).or_default().thickness = Some((32.0 + 20.0 * v).round() as u8)),
+            Slide::MagnifyScale => self.customize(|c| c.bar.magnify_scale = 1.0 + (v * 20.0).round() / 20.0),
+            Slide::MagnifyRange => self.customize(|c| c.bar.magnify_range = 1 + (v * 4.0).round() as u8),
+            Slide::RevealDelay => self.customize(|c| c.bar.reveal_delay_ms = (v * Bar::MAX_DELAY as f32).round() as u16),
+            Slide::IconSize => self.customize(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
     fn slide_end(&mut self, s: &Slide) {
+        if let Some(editor) = &mut self.st.editor {
+            editor.drag(false);
+        }
         // A song is moved once, when the finger lifts.
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));

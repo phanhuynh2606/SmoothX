@@ -57,7 +57,7 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(Glass { Live, Wallpaper, Solid });
-choice!(VisualPreset { SmoothX, MacBookPro, LiquidGlass, Custom });
+choice!(VisualPreset { SmoothX, MacBookPro, LiquidGlass, Classic, Minimal, Custom });
 choice!(Zone { Right, Left, Center });
 choice!(WidgetIcon { Auto, Star, Hidden });
 
@@ -167,6 +167,7 @@ pub struct Config {
     pub profiles: crate::profiles::Profiles,
     pub general: General,
     pub look: Look,
+    pub themes: crate::themes::Library,
     pub bar: Bar,
     pub menu: MenuBar,
     pub home: Home,
@@ -223,6 +224,16 @@ pub struct Look {
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
+    pub text: String,
+    pub bar_scale: u8,
+    pub panel_scale: u8,
+    pub bar_weight: u16,
+    pub panel_weight: u16,
+    pub opacity: u8,
+    pub rim: u8,
+    pub shadow: String,
+    pub spread: u8,
+    pub offset: i8,
     pub style: MotionStyle,
     pub speed: MotionSpeed,
     pub marquee: bool,
@@ -314,7 +325,7 @@ impl Bar {
     }
     pub fn hiding(&self, edge: Edge) -> Hide {
         if self.dock(edge) {
-            self.dock_hide.unwrap_or(self.hide)
+            self.dock_hide.unwrap_or(if self.visual_preset == VisualPreset::Minimal { Hide::Covered } else { self.hide })
         } else {
             self.hide
         }
@@ -354,9 +365,17 @@ impl Bar {
         self.visual_preset != VisualPreset::SmoothX
     }
 
+    pub fn dock_icon(&self) -> f32 {
+        if self.visual_preset == VisualPreset::Minimal {
+            self.icon_size.min(22.)
+        } else {
+            self.icon_size
+        }
+    }
     pub fn corner_radius(&self) -> f32 {
         match self.visual_preset {
-            VisualPreset::MacBookPro => 8.0,
+            VisualPreset::MacBookPro | VisualPreset::Minimal => 8.0,
+            VisualPreset::Classic => 14.,
             VisualPreset::LiquidGlass => 21.0,
             _ => self.radius,
         }
@@ -579,6 +598,13 @@ impl MenuBar {
     pub fn zone(&self, i: Island) -> Zone {
         self.zones.get(&i).copied().unwrap_or(if matches!(i, Island::Status | Island::Tray | Island::Cpu | Island::Memory | Island::Disk | Island::Network) { Zone::Right } else { Zone::Left })
     }
+    pub fn notch_for(&self, preset: VisualPreset) -> Notch {
+        match preset {
+            VisualPreset::Classic => Notch::Off,
+            VisualPreset::Minimal if self.notch != Notch::Off => Notch::ActiveOnly,
+            _ => self.notch,
+        }
+    }
     pub fn reserve(&self, screen: f32) -> f32 {
         if self.notch == Notch::Off {
             0.0
@@ -590,13 +616,19 @@ impl MenuBar {
         ((screen - self.reserve(screen) - 400.0) * 0.5).floor().clamp(0.0, 120.0)
     }
     pub fn margin(&self, preset: VisualPreset, screen: f32) -> f32 {
+        if matches!(preset, VisualPreset::Classic | VisualPreset::Minimal) {
+            return 0.;
+        }
         (self.margin.unwrap_or(if preset == VisualPreset::MacBookPro { 0 } else { 18 }) as f32).min(self.max_margin(screen))
     }
     pub fn radius(&self, preset: VisualPreset) -> f32 {
+        if matches!(preset, VisualPreset::Classic | VisualPreset::Minimal) {
+            return 0.;
+        }
         self.radius.unwrap_or(if preset == VisualPreset::MacBookPro { 0 } else { 21 }) as f32
     }
     pub fn top(&self, preset: VisualPreset) -> f32 {
-        if preset == VisualPreset::MacBookPro {
+        if matches!(preset, VisualPreset::MacBookPro | VisualPreset::Classic | VisualPreset::Minimal) {
             0.0
         } else {
             10.0
@@ -618,6 +650,16 @@ impl Default for Look {
             tint: 0.62,
             accent: String::new(),
             font: String::new(),
+            text: String::new(),
+            bar_scale: 100,
+            panel_scale: 100,
+            bar_weight: 0,
+            panel_weight: 0,
+            opacity: 100,
+            rim: 100,
+            shadow: String::new(),
+            spread: 34,
+            offset: 6,
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
             marquee: true,
@@ -750,6 +792,7 @@ impl Config {
             profiles: section(&t, "profiles"),
             general: section(&t, "general"),
             look: section(&t, "look"),
+            themes: section(&t, "themes"),
             bar: section(&t, "bar"),
             menu: section(&t, "menu"),
             home: section(&t, "home"),
@@ -813,6 +856,25 @@ impl Config {
         m.height = m.height.clamp(46, 90);
         m.curve = m.curve.min(22);
         m.blur = m.blur.min(24);
+        let l = &mut self.look;
+        for color in [&mut l.shadow, &mut l.text] {
+            if Color::parse(color).is_none() {
+                color.clear();
+            }
+        }
+        for s in [&mut l.bar_scale, &mut l.panel_scale] {
+            *s = (*s).clamp(85, 115);
+        }
+        for w in [&mut l.bar_weight, &mut l.panel_weight] {
+            if *w != 0 {
+                *w = (*w).clamp(300, 800);
+            }
+        }
+        l.font = l.font.trim().chars().filter(|c| !c.is_control()).take(64).collect();
+        l.opacity = l.opacity.clamp(30, 100);
+        l.rim = l.rim.min(200);
+        l.spread = l.spread.clamp(8, 64);
+        l.offset = l.offset.clamp(-18, 18);
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.radius = if self.bar.radius.is_finite() { self.bar.radius.clamp(0.0, Bar::RADIUS_MAX) } else { Bar::RADIUS_MAX };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };

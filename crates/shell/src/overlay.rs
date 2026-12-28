@@ -10,7 +10,7 @@ use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
 use smooth_core::config::{Bar, DockEdge, Edge, Island};
-use smooth_core::{rect, Rect};
+use smooth_core::{color::Color, rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
 use smooth_platform::util::Monitor;
@@ -267,9 +267,10 @@ impl Overlay {
         win::visible(input, true);
         Ok(o)
     }
-    fn shadow(st: &State) -> f32 {
+    fn shadow(st: &State) -> (f32, Color, u8, i8) {
+        let l = &st.cfg.look;
         let base = if st.pal.dark { 1. } else { 0.55 };
-        base * views::panel_pad(st) / 18.
+        (base * views::panel_pad(st) / 18., Color::parse(&l.shadow).unwrap_or(Color::BLACK), l.spread, l.offset)
     }
     /// Pixels of the window as units of the interface.
     pub fn point(&self, x: i32, y: i32) -> (f32, f32) {
@@ -282,6 +283,7 @@ impl Overlay {
 
     /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
+        self.wall = None;
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,
             Some(b) => {
