@@ -155,12 +155,12 @@ impl Shared {
         }
         out
     }
-    /// Which character is at `x`.
-    pub fn char_at(&self, text: &str, size: f32, weight: u16, x: f32) -> usize {
+    /// Which character is at the pointer, including soft line breaks in a paragraph.
+    pub fn char_at(&self, text: &str, size: f32, weight: u16, x: f32, y: f32, wrap: Option<f32>) -> usize {
         unsafe {
             let (mut trail, mut inside, mut m) = (BOOL(0), BOOL(0), DWRITE_HIT_TEST_METRICS::default());
-            let Ok(l) = self.layout(text, size, weight, None) else { return 0 };
-            if l.HitTestPoint(x, 1.0, &mut trail, &mut inside, &mut m).is_err() {
+            let Ok(l) = self.layout(text, size, weight, wrap) else { return 0 };
+            if l.HitTestPoint(x, y, &mut trail, &mut inside, &mut m).is_err() {
                 return 0;
             }
             let u16s = m.textPosition as usize + if trail.as_bool() { m.length as usize } else { 0 };
@@ -172,6 +172,27 @@ impl Shared {
                 })
                 .count()
         }
+    }
+    /// DirectWrite positions count UTF-16 units, while the editor counts characters.
+    pub fn text_caret(&self, text: &str, size: f32, width: f32, at: usize) -> Rect {
+        let mut hit = DWRITE_HIT_TEST_METRICS::default();
+        let (mut x, mut y) = (0.0, 0.0);
+        let pos = text.chars().take(at).map(char::len_utf16).sum::<usize>() as u32;
+        if let Ok(l) = self.layout(text, size, 400, Some(width)) {
+            let _ = unsafe { l.HitTestTextPosition(pos, false, &mut x, &mut y, &mut hit) };
+        }
+        rect(x, y, 1.6, hit.height.max(size))
+    }
+    pub fn text_range(&self, text: &str, size: f32, width: f32, (a, b): (usize, usize)) -> Vec<Rect> {
+        let Ok(l) = self.layout(text, size, 400, Some(width)) else { return vec![] };
+        let pos = text.chars().take(a).map(char::len_utf16).sum::<usize>() as u32;
+        let len = text.chars().skip(a).take(b - a).map(char::len_utf16).sum::<usize>() as u32;
+        let mut hits = vec![DWRITE_HIT_TEST_METRICS::default(); len as usize + 1];
+        let mut count = 0;
+        if unsafe { l.HitTestTextRange(pos, len, 0.0, 0.0, Some(&mut hits), &mut count) }.is_err() {
+            return vec![];
+        }
+        hits.iter().take(count as usize).map(|h| rect(h.left, h.top, h.width.max(1.6), h.height)).collect()
     }
 }
 

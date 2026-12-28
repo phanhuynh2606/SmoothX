@@ -260,11 +260,11 @@ impl App {
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
+        st.memos = store::load(&file("notes.json"));
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
-        st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
@@ -692,6 +692,7 @@ impl App {
                 }
             }
             Tick::Limits | Tick::Agents if self.game => {}
+            Tick::Limits if !self.st.cfg.ai.has_sources() => {}
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
@@ -1687,12 +1688,12 @@ impl App {
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
+            let bar = s.panel_anchor(island)?;
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
-                return s.island(island).or_else(|| s.island(Island::Pill));
+                return Some(bar.rect);
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
             let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
-            let bar = s.surface(Slot::Bar(island)).or_else(|| s.surface(Slot::Bar(Island::Pill)))?;
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
@@ -1778,6 +1779,7 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(true),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Notes) if matches!(self.st.memo_view, MemoView::Write(_)) => self.set_field(Some(Field::Memo)),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -1792,7 +1794,7 @@ impl App {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
-                self.st.claude_ready = crate::install::claude_ready();
+                self.st.claude_ready = matches!(w, What::Settings(Page::Ai)) && c.ai.claude && crate::install::claude_ready();
             }
             _ => {}
         }
@@ -2239,6 +2241,7 @@ impl App {
         }
         if !was.ai.same_sources(&now.ai) {
             self.st.accounts.clear();
+            self.st.found = Default::default();
             self.used_up.clear();
             self.dirty |= topic::LIMITS;
             self.after(Tick::Limits, 0);

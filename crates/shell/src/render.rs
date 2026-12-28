@@ -50,6 +50,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 st.pal = Palette::new(preset.theme == smooth_core::config::Theme::Dark, Color::parse(preset.accent).unwrap_or(st.accent), preset.tint);
             }
             st.cfg.bar.dual |= has("dual");
+            st.cfg.bar.hide_idle_pill = val("greeting") == Some("off");
             if let Some(radius) = val("radius").and_then(|s| s.parse().ok()) {
                 st.cfg.bar.radius = radius;
                 st.cfg.repair();
@@ -106,6 +107,27 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
+        "widget-notes" | "note-edit" | "note-delete" => {
+            let now = os::util::now();
+            st.memos = [
+                ("SmoothX\n• Dual Bar\n• Dynamic Island\n• Developer Mode", 180),
+                ("Design review\nAurora, Glacier, Rose, Onyx", 1200),
+                ("Rust\ncargo test --workspace", 7800),
+                ("Workshop\nRoom 302 · 14:30", 10800),
+                ("GitHub\nReview pull requests", 86400),
+            ]
+            .into_iter()
+            .map(|(text, age)| smooth_core::store::Memo { text: text.into(), at: now - age })
+            .collect();
+            if name == "note-edit" {
+                st.memo_view = MemoView::Write(Some(0));
+                st.drafts.insert(Field::Memo, TextBox::new(&st.memos[0].text));
+                st.field = Some(Field::Memo);
+            } else if name == "note-delete" {
+                st.memo_view = MemoView::Delete(0);
+            }
+            What::Widget(Island::Notes)
+        }
         "widget-ai" => {
             st.cfg.alerts.agents = Agents::All;
             st.agents = Some(vec![agent("Review changes", Phase::Approval), agent("Build desktop", Phase::Working)]);

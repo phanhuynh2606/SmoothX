@@ -343,7 +343,13 @@ impl Page {
                     b.mark(k, None)?;
                     self.body = Some(b);
                 }
-                self.body.as_mut().unwrap().paint(cx, w, true)?;
+                let b = self.body.as_mut().unwrap();
+                b.paint(cx, w, true)?;
+                if matches!(w, What::Widget(Island::Notes)) {
+                    if let Some(r) = b.out.caret {
+                        b.show(cx, w, r)?;
+                    }
+                }
             }
             None => {
                 if let Some(b) = self.body.take() {

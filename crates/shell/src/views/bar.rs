@@ -78,7 +78,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
-            Island::ShowDesktop => Some(s.label.clone()),
+            Island::ShowDesktop | Island::Notes => Some(s.label.clone()),
             _ => None,
         };
     }
@@ -140,6 +140,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Ai => w("AI dashboard"),
         Island::Github => w("GitHub"),
         Island::Developer => w("Developer"),
+        Island::Notes => w("Notes"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
@@ -271,6 +272,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
+        Island::Notes => return f.add(H, |ui, r| ui.p.icon(g::EDIT, r, 17.0, c.accent)),
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -534,7 +536,10 @@ pub fn doing(p: Phase) -> &'static str {
         Phase::Working | Phase::Idle => tr("At work"),
     }
 }
-pub fn greeting(st: &State) -> String {
+pub fn greeting(st: &State) -> Option<String> {
+    if st.cfg.bar.hide_idle_pill {
+        return None;
+    }
     let hello = match minutes(st.now) / 60 {
         5..=11 => tr("Good morning"),
         12..=17 => tr("Good afternoon"),
@@ -542,11 +547,7 @@ pub fn greeting(st: &State) -> String {
         _ => tr("Good night"),
     };
     let name = if st.cfg.general.name.is_empty() { st.user.split(' ').next().unwrap_or("") } else { &st.cfg.general.name };
-    if name.is_empty() {
-        hello.into()
-    } else {
-        format!("{hello}, {name}")
-    }
+    Some(if name.is_empty() { hello.into() } else { format!("{hello}, {name}") })
 }
 /// The colour of the album cover, if that is wanted and there is one.
 pub fn music_color(st: &State) -> Color {
@@ -579,10 +580,11 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(12.0);
         }
         Pill::Idle => {
+            let Some(hello) = greeting(st) else { return };
             f.gap(18.0);
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
             f.gap(9.0);
-            f.text(&greeting(st), 13.5, 600, c.text);
+            f.text(&hello, 13.5, 600, c.text);
             f.gap(20.0);
         }
         Pill::Agents => {
@@ -803,10 +805,11 @@ pub fn code(ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn show_desktop_is_a_button_without_a_panel() {
+    fn notes_open_their_own_panel_and_show_desktop_needs_none() {
         use super::*;
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let st = State::new(Default::default(), look);
+        assert!(matches!(whole(&st, Island::Notes), Some((_, Act::Toggle(What::Widget(Island::Notes))))));
         assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
     }
 

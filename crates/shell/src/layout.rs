@@ -1,5 +1,5 @@
 //! Where the islands of one screen go.
-use crate::state::State;
+use crate::state::{Pill, State};
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
@@ -27,7 +27,13 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 fn place_row(st: &State, sh: &Shared, ctx: &mut Ctx, edge: Edge, grown: Option<(Island, (f32, f32))>, out: &mut Vec<(Island, Rect)>) {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-    let here = order.iter().copied().filter(|i| st.cfg.bar.edge_for(*i) == edge);
+    let here = order.iter().copied().filter(|i| st.cfg.bar.edge_for(*i) == edge).filter(|i| {
+        // The pill still needs its slot when it expands into a panel.
+        if *i == Island::Pill && st.cfg.bar.hide_idle_pill {
+            return matches!(grown, Some((Island::Pill, _))) || st.pill() != Pill::Idle;
+        }
+        true
+    });
     let mut items: Vec<_> = here.map(|kind| Item { kind, w: if kind == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, kind).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
@@ -154,6 +160,34 @@ mod tests {
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
+    }
+    #[test]
+    fn hiding_the_idle_pill_reclaims_space_but_keeps_activities_and_panels() {
+        let sh = shared();
+        for dual in [false, true] {
+            let (mut ctx, mut st) = screen(1366.0, 768.0);
+            st.cfg.bar.dual = dual;
+            let pill = |row: &[(Island, Rect)]| row.iter().find(|p| p.0 == Island::Pill).map(|p| p.1);
+            let normal = islands(&st, &sh, &mut ctx, None);
+            assert!(pill(&normal).is_some());
+            st.cfg.bar.hide_idle_pill = true;
+            let hidden = islands(&st, &sh, &mut ctx, None);
+            assert!(pill(&hidden).is_none());
+            assert!(bar::greeting(&st).is_none());
+            assert_eq!(bar::size(&st, &sh, ctx, Island::Pill).0, 0.0);
+            for pair in hidden.windows(2).filter(|p| st.cfg.bar.edge_for(p[0].0) == st.cfg.bar.edge_for(p[1].0)) {
+                assert!((pair[1].1.x - pair[0].1.right() - GAP).abs() <= 1.0);
+            }
+            let panel = islands(&st, &sh, &mut ctx, Some((Island::Pill, (456.0, 500.0))));
+            assert_eq!(pill(&panel).unwrap().w, 456.0);
+            st.update.stage = crate::state::Stage::Fetching(0.4);
+            assert!(pill(&islands(&st, &sh, &mut ctx, None)).is_some());
+            st.update.stage = crate::state::Stage::Rest;
+            assert_eq!(islands(&st, &sh, &mut ctx, None), hidden);
+            st.cfg.bar.hide_idle_pill = false;
+            assert!(bar::greeting(&st).is_some());
+            assert_eq!(islands(&st, &sh, &mut ctx, None), normal);
+        }
     }
     #[test]
     fn dual_rows_fit_independently_and_panels_clear_the_other_row() {

@@ -33,6 +33,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Ai => (452.0, (PAD * 2.0 + 34.0 + dashboard_height(st).unwrap_or(210.0)).min(max).min(660.0)),
             Island::Github => (400.0, 260.0),
             Island::Developer => super::developer::size(st, max),
+            Island::Notes => (440.0, max.min(462.0)),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -134,6 +135,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Ai => dashboard(ui, a),
         Island::Github => github(ui, a),
         Island::Developer => super::developer::draw(ui, a),
+        Island::Notes => super::memos::draw(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
@@ -570,6 +572,9 @@ pub fn body(ui: &mut Ui, w: &What) {
     let mut a = ui.p.area();
     if *w == What::Widget(Island::Developer) {
         return super::developer::body(ui, a);
+    }
+    if *w == What::Widget(Island::Notes) {
+        return super::memos::body(ui, a);
     }
     if *w == What::Widget(Island::Ai) {
         return dashboard_body(ui, a);

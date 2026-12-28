@@ -103,6 +103,7 @@ pub enum Island {
     Ai,
     Github,
     Developer,
+    Notes,
     ScreenTime,
     Wallpaper,
     Tray,
@@ -121,6 +122,7 @@ impl Island {
         Island::Ai,
         Island::Github,
         Island::Developer,
+        Island::Notes,
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
@@ -205,6 +207,7 @@ pub struct Bar {
     pub edge: Edge,
     /// Keep the single-bar edge when switching to widgets above and the dock below.
     pub dual: bool,
+    pub hide_idle_pill: bool,
     /// Corner radius of resting islands, in device-independent pixels.
     pub radius: f32,
     pub order: Vec<Island>,
@@ -402,6 +405,7 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             dual: false,
+            hide_idle_pill: false,
             radius: Self::RADIUS_MAX,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
@@ -459,6 +463,10 @@ impl Default for Ai {
     }
 }
 impl Ai {
+    pub fn has_sources(&self) -> bool {
+        self.t3 || self.claude || self.codex || !self.sources.is_empty()
+    }
+
     /// A read that started before a source was disabled must not put it back on screen.
     pub fn same_sources(&self, other: &Self) -> bool {
         self.t3 == other.t3 && self.claude == other.claude && self.codex == other.codex && self.sources == other.sources
@@ -666,6 +674,17 @@ mod tests {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
+    }
+    #[test]
+    fn limits_only_poll_enabled_sources() {
+        let mut c = Config::parse("[ai]\nt3 = false\nclaude = false\ncodex = false");
+        c.switch_profile(crate::profiles::Profile::Developer);
+        assert!(!c.ai.has_sources());
+        c.ai.codex = true;
+        assert!(c.ai.has_sources());
+        c.ai.codex = false;
+        c.ai.sources.push("limits.json".into());
+        assert!(c.ai.has_sources());
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

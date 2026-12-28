@@ -169,7 +169,7 @@ impl App {
             }
             Grab::Text(f, slot) => {
                 let (f, slot) = (*f, *slot);
-                self.place_caret(n, slot, f, x, true);
+                self.place_caret(n, slot, f, x, y, true);
             }
             Grab::App(..) => self.drag_app(n, x),
             Grab::Island(i) => {
@@ -385,7 +385,7 @@ impl App {
             }
             (Act::Field(f), Button::Left) => {
                 self.set_field(Some(*f));
-                self.place_caret(n, slot, *f, x, win::held(VK_SHIFT));
+                self.place_caret(n, slot, *f, x, y, win::held(VK_SHIFT));
                 Grab::Text(*f, slot)
             }
             _ => {
@@ -647,6 +647,7 @@ impl App {
         match self.panel()? {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
+            What::Widget(Island::Notes) if matches!(self.st.memo_view, MemoView::Write(_)) => Some(Field::Memo),
             _ => None,
         }
     }
@@ -677,20 +678,43 @@ impl App {
         }
         self.dirty |= topic::EDIT;
     }
-    fn place_caret(&mut self, n: usize, slot: Slot, f: Field, x: f32, select: bool) {
+    fn place_caret(&mut self, n: usize, slot: Slot, f: Field, x: f32, y: f32, select: bool) {
         if self.composing() {
             self.cancel_ime();
         }
-        let Some((left, size)) = self.screens[n].surface(slot).and_then(|s| s.page.edit(f).map(|(r, q)| (r.x + s.rect.x, q))) else { return };
+        let Some((r, size)) = self.screens[n].surface(slot).and_then(|s| s.page.edit(f).map(|(r, q)| (r.offset(s.rect.x, s.rect.y), q))) else { return };
         let sh = self.gfx.shared.clone();
         let Some(t) = self.st.drafts.get_mut(&f) else { return };
         let shown = if f == Field::WifiPassword { "•".repeat(t.len()) } else { t.text.clone() };
-        t.place(sh.char_at(&shown, size, 400, x - left), select);
+        let wrap = (f == Field::Memo).then_some(r.w);
+        t.place(sh.char_at(&shown, size, 400, x - r.x, if wrap.is_some() { y - r.y } else { 1.0 }, wrap), select);
+        self.dirty |= topic::EDIT;
+    }
+    fn memo_lines(&mut self, text: &str) {
+        if !self.st.drafts.entry(Field::Memo).or_default().insert_lines(text) {
+            self.say(tr("Note too long"), &format!("{} / {}", self.st.draft(Field::Memo).chars().count(), TextBox::LIMIT));
+        }
         self.dirty |= topic::EDIT;
     }
     /// Typing into a field; `true` when it changed the text.
     fn edit_key(&mut self, f: Field, k: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
         let host = self.link_host();
+        if f == Field::Memo && matches!(k, VK_UP | VK_DOWN | VK_HOME | VK_END) && !ctrl {
+            let Some((n, slot)) = self.front() else { return false };
+            let Some((r, size)) = self.screens[n].surface(slot).and_then(|s| s.page.edit(f)) else { return false };
+            let sh = &self.gfx.shared;
+            let t = self.st.drafts.entry(f).or_default();
+            let caret = sh.text_caret(&t.text, size, r.w, t.caret);
+            let (x, y) = match k {
+                VK_UP => (caret.x, caret.cy() - caret.h),
+                VK_DOWN => (caret.x, caret.cy() + caret.h),
+                VK_HOME => (0.0, caret.cy()),
+                _ => (r.w, caret.cy()),
+            };
+            t.place(sh.char_at(&t.text, size, 400, x, y, Some(r.w)), shift);
+            self.dirty |= topic::EDIT;
+            return false;
+        }
         let t = self.st.drafts.entry(f).or_default();
         let before = t.text.clone();
         match k {
@@ -713,6 +737,10 @@ impl App {
             }
             VK_V if ctrl => {
                 if let Some(clipboard::Clip::Text(s)) = clipboard::read(host) {
+                    if f == Field::Memo {
+                        self.memo_lines(&s);
+                        return false;
+                    }
                     t.insert(&s);
                 }
             }
@@ -736,6 +764,14 @@ impl App {
                 self.dirty |= topic::EDIT;
             }
             win::Ime::Commit(s) => {
+                if f == Field::Memo {
+                    self.st.drafts.entry(f).or_default().end_preedit();
+                    if !s.is_empty() {
+                        self.memo_lines(&s);
+                    }
+                    self.dirty |= topic::EDIT;
+                    return;
+                }
                 let changed = !s.is_empty();
                 self.st.drafts.entry(f).or_default().commit_preedit(&s);
                 self.dirty |= topic::EDIT;
@@ -764,6 +800,9 @@ impl App {
         }
         let Some(f) = self.st.field else { return };
         self.show_focus(None);
+        if f == Field::Memo {
+            return self.memo_lines(c.encode_utf8(&mut [0; 4]));
+        }
         self.st.drafts.entry(f).or_default().insert(c.encode_utf8(&mut [0; 4]));
         self.dirty |= topic::EDIT;
         self.edited(f);
@@ -826,6 +865,7 @@ impl App {
                 }
                 return;
             }
+            VK_RETURN if self.focus.is_none() && !ctrl && self.st.field == Some(Field::Memo) => return self.memo_lines("\n"),
             VK_RETURN if self.focus.is_none() => {
                 if searching {
                     let hit = self.st.results.get(self.st.selected).cloned();
@@ -852,7 +892,7 @@ impl App {
             if self.edit_key(f, k, ctrl, shift) {
                 self.edited(f);
             }
-            if !matches!(k, VK_UP | VK_DOWN) {
+            if f == Field::Memo || !matches!(k, VK_UP | VK_DOWN) {
                 return;
             }
         }
@@ -868,7 +908,7 @@ impl App {
     /// An action started from the keyboard happens on the open panel.
     pub fn keyboard(&self) -> At {
         let monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
-        let r = self.screens.iter().find(|s| s.m.id == monitor).and_then(|s| s.island(Island::Pill)).unwrap_or_default();
+        let r = self.screens.iter().find(|s| s.m.id == monitor).and_then(|s| s.panel_anchor(Island::Pill)).map(|bar| bar.rect).unwrap_or_default();
         At { monitor, slot: Slot::Pop, from: r, x: r.cx(), y: r.y }
     }
     /// The surface that has the keyboard.
@@ -1269,6 +1309,15 @@ impl App {
                 self.slide_end(x);
             }
             (Ask::Text(t), Act::Field(f)) => {
+                if *f == Field::Memo {
+                    let mut draft = TextBox::default();
+                    if draft.insert_lines(&t) {
+                        self.set_field(Some(*f));
+                        self.st.drafts.insert(*f, draft);
+                        self.dirty |= topic::EDIT;
+                    }
+                    return;
+                }
                 self.set_field(Some(*f));
                 self.st.drafts.insert(*f, TextBox::new(&t));
                 self.dirty |= topic::EDIT;

@@ -3,6 +3,7 @@ pub mod bar;
 pub mod clips;
 mod developer;
 pub mod home;
+mod memos;
 pub mod menu;
 pub mod quick;
 pub mod settings;
@@ -84,7 +85,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Ai) => LIMITS | CLOCK,
         What::Widget(I::Ai) => LIMITS | CLOCK | ICONS | APPS,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
-        What::Island(I::Developer) => 0,
+        What::Island(I::Developer | I::Notes) => 0,
+        What::Widget(I::Notes) => VIEW | EDIT | CLOCK,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
@@ -101,6 +103,7 @@ pub fn topics(w: &What) -> u32 {
         What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
+        What::Settings(Page::Ai | Page::Alerts) => VIEW | EDIT | ICONS | UPDATE | LIMITS,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
     }
 }
@@ -147,6 +150,7 @@ pub fn key(st: &State, w: &What) -> Key {
         ),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
+        What::Widget(I::Notes) => ("notes".into(), format!("{:?}", st.memo_view)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
@@ -242,6 +246,13 @@ pub fn body(ui: &mut Ui, w: &What) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn source_settings_refresh_when_the_limit_reader_finishes() {
+        for page in [Page::Ai, Page::Alerts] {
+            assert_ne!(topics(&What::Settings(page)) & topic::LIMITS, 0);
+        }
+    }
+
     #[test]
     fn only_the_list_changes_under_the_same_chrome() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };

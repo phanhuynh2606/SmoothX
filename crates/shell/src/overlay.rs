@@ -705,6 +705,10 @@ impl Overlay {
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
     }
+    /// The clock anchors keyboard actions when the idle pill is hidden.
+    pub fn panel_anchor(&self, i: Island) -> Option<&Surface> {
+        [i, Island::Pill, Island::Status].into_iter().find_map(|id| self.surface(Slot::Bar(id)))
+    }
 
     /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
     pub fn magnify(&self, x: Option<f32>, motion: Motion) {

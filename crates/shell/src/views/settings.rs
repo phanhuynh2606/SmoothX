@@ -198,6 +198,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Ai => tr("AI dashboard"),
         Island::Github => "GitHub",
         Island::Developer => tr("Developer"),
+        Island::Notes => tr("Notes"),
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
@@ -257,6 +258,7 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             }
             l.pixels(tr("Corner radius"), cfg.bar.radius, 0.0, Bar::RADIUS_MAX, Slide::Radius);
+            l.toggle(tr("Hide the pill when idle"), tr("Click the clock to open Home. Live activities still appear."), cfg.bar.hide_idle_pill, |c| c.bar.hide_idle_pill ^= true);
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(
@@ -334,7 +336,7 @@ fn rows(l: &mut List, p: Page) {
             l.section("T3 Code");
             l.pick(
                 tr("Agents"),
-                if st.found.t3.is_some() { tr("The pill tells, a click opens the thread") } else { tr("T3 Code is not on this computer") },
+                if !cfg.ai.t3 || st.found.t3.is_some() { tr("The pill tells, a click opens the thread") } else { tr("T3 Code is not on this computer") },
                 picks!(cfg.alerts.agents, alerts.agents; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
             );
             l.section(tr("From other programs"));
@@ -383,23 +385,19 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Ai => {
             l.section(tr("Where the numbers come from"));
-            match st.found.t3 {
-                Some(n) => {
-                    let sub = format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits"));
-                    l.toggle("T3 Code", &sub, cfg.ai.t3, |c| c.ai.t3 ^= true)
-                }
-                None => {
-                    l.row("T3 Code", tr("Not on this PC. It knows the limits of all accounts you use in it"), 0.0);
-                }
-            }
+            let sub = match st.found.t3 {
+                Some(n) => format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits")),
+                None if cfg.ai.t3 => tr("T3 Code is not on this computer").to_string(),
+                None => tr("Nothing is read").to_string(),
+            };
+            l.toggle("T3 Code", &sub, cfg.ai.t3, |c| c.ai.t3 ^= true);
             let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
                 (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
                 (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
-                (false, _, true) => (Claude::Off, tr("Nothing is read")),
-                _ => (Claude::Off, tr("Reads your limits from Claude Code, never your account")),
+                (true, _, false) => (Claude::App, tr("No numbers yet")),
+                (false, _, _) => (Claude::Off, tr("Nothing is read")),
             };
-            let mut ways = vec![(tr("Off"), Claude::Off), (tr("App"), Claude::App), ("Claude Code", Claude::Code)];
-            ways.retain(|w| w.1 != Claude::App || st.found.claude);
+            let ways = [(tr("Off"), Claude::Off), (tr("App"), Claude::App), ("Claude Code", Claude::Code)];
             l.choose("Claude", sub, &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
             l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
             for (i, s) in cfg.ai.sources.iter().enumerate() {

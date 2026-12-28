@@ -14,16 +14,27 @@ Các ảnh dưới đây được tạo bằng `--render` với dữ liệu mẫ
 | --- | --- |
 | [Dual Bar](images/smoothx-bar-vi.png) | Trong **Thanh ứng dụng**, bật **Thanh kép**. Widget và nút trung tâm ở trên, ứng dụng ở dưới. Kéo từng mục để sắp xếp trong cùng một hàng. |
 | Bo góc | Chỉnh **Thanh ứng dụng → Bán kính bo góc** từ 0 đến 24 px. Các thanh nhỏ sẽ tự giới hạn theo chiều cao. |
+| [Ẩn lời chào](images/smoothx-settings-bar-vi.png) | Bật **Thanh ứng dụng → Ẩn lời chào và nút trung tâm khi rảnh**. Nút sẽ xuất hiện lại khi có hoạt động. Bấm đồng hồ để mở Bảng chính, nơi chỉ còn ngày giờ ở phần tiêu đề. Tùy chọn này dùng chung cho mọi hồ sơ. |
 | Theme Presets | Vào **Giao diện → Chủ đề có sẵn**, chọn Aurora, Glacier, Rose hoặc Onyx. Bạn vẫn có thể chỉnh màu nhấn và độ đậm sau đó. |
 | Dynamic Island | Bấm mũi tên khi nút trung tâm có nhiều hoạt động, gồm tải cập nhật, hẹn giờ, nhạc, lịch và agent. Thông báo ngắn, âm lượng, ảnh chụp và mã đăng nhập tạm thời được ưu tiên. Hiệu ứng chuyển tuân theo cài đặt chuyển động của Windows. |
 | Profiles | Cá nhân, Lập trình, Chơi game, Âm nhạc, Tập trung và Tối giản lưu riêng giao diện, vị trí thanh, thứ tự widget, bo góc, cỡ icon, chế độ ẩn, khoảng trống, chế độ yên lặng và tùy chọn ẩn khi chơi game. Tài khoản, ứng dụng ghim, dữ liệu và chế độ cập nhật dùng chung. |
 | Gaming Mode | Hồ sơ **Chơi game** dùng nền đặc, chuyển động êm, tắt thông báo của SmoothX và tự ẩn khi cửa sổ chạm thanh. **Chung → Tạm ẩn khi chơi game** cho phép SmoothX nhường màn hình và tạm ngừng đọc hạn mức AI cùng trạng thái T3 Code khi phát hiện game toàn màn hình. |
+
+## Ghi chú
+
+![Bảng Ghi chú với dữ liệu mẫu](images/smoothx-widget-notes-vi.png)
+
+Bật **Cài đặt → Thanh ứng dụng → Tiện ích → Ghi chú** trong hồ sơ đang dùng. Bấm biểu tượng bút trên thanh để xem danh sách. Chọn **Ghi chú mới** để viết hoặc bấm vào một ghi chú để sửa. Nhấn **Enter** để xuống dòng, **Ctrl+Enter** hoặc **Lưu** để lưu. Nút thùng rác yêu cầu xác nhận trước khi xóa.
+
+SmoothX lưu ghi chú dùng chung giữa các hồ sơ ở `%LOCALAPPDATA%\SmoothX\notes.json` trên máy. Tắt nút chỉ ẩn tiện ích. Nếu bạn đã chép dữ liệu từ Windhawk, hai bản được chỉnh sửa độc lập.
 
 ## Theo dõi AI và dự án
 
 | AI Dashboard | Developer và Project Launcher |
 | --- | --- |
 | ![Hạn mức và các phiên đang hoạt động](images/smoothx-widget-ai-vi.png) | ![Dự án, cổng localhost và hai widget JSON](images/smoothx-widget-developer-vi.png) |
+
+Để dừng theo dõi AI trong mọi hồ sơ, vào **Cài đặt → Bảng điều khiển AI**, tắt **T3 Code**, **Claude** và **Codex**, rồi gỡ nguồn JSON hoặc URL nếu đã thêm. Trong **Thông báo → T3 Code**, chọn **Tắt** cho mục **Tác nhân AI**. Khi không còn nguồn nào, SmoothX dừng kiểm tra hạn mức định kỳ. Chỉ ẩn tiện ích trên thanh vẫn giữ các nguồn đang bật.
 
 1. Trong **Cài đặt → Bảng điều khiển AI**, chọn nguồn Codex hoặc Claude Code. Bấm biểu tượng hạn mức trên thanh để xem từng tài khoản. Những tài khoản được đánh dấu ẩn sẽ không xuất hiện trong bảng.
 2. Với bản ghi có hạn mức, SmoothX hiển thị tổng token nếu [Codex](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/protocol.rs) cung cấp. Với [Claude Code](https://code.claude.com/docs/en/statusline), SmoothX cộng token đầu vào và đầu ra, và hiển thị chi phí USD nếu có. Đây là số liệu của phiên được ghi nhận, có thể cũ. SmoothX không suy ra chi phí từ phần trăm hạn mức.

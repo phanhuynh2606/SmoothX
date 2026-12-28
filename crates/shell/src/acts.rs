@@ -9,7 +9,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
-use smooth_core::store::{OwnEvent, Todo};
+use smooth_core::store::{self, Memo, OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
 use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
@@ -189,6 +189,18 @@ impl App {
             Act::StashClear => {
                 let gone = self.st.stash.clear();
                 self.forget_pictures(gone);
+            }
+            Act::MemoView(view) => self.memo_view(view),
+            Act::MemoCopy(i) => {
+                if let Some(m) = self.st.memos.get(i) {
+                    let ok = self.copy(&m.text);
+                    self.say(if ok { tr("Copied") } else { tr("That did not work") }, "");
+                }
+            }
+            Act::MemoDelete => {
+                if matches!(self.st.memo_view, MemoView::Delete(_)) {
+                    self.save_memos();
+                }
             }
             Act::TodoDone(i) => {
                 if let Some(t) = self.st.todos.get_mut(i) {
@@ -410,7 +422,7 @@ impl App {
                     self.set(|c| c.ai.claude = to != Claude::Off);
                 }
                 self.after(Tick::Limits, 0);
-                self.st.claude_ready = crate::install::claude_ready();
+                self.st.claude_ready = self.st.cfg.ai.claude && crate::install::claude_ready();
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
             Act::LookForUpdate => self.look_for_update(true),
@@ -522,6 +534,49 @@ impl App {
         }
         clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
     }
+    fn memo_view(&mut self, view: MemoView) {
+        self.show_focus(None);
+        self.set_field(None);
+        self.st.drafts.remove(&Field::Memo);
+        if let MemoView::Write(index) = view {
+            let text = index.and_then(|i| self.st.memos.get(i)).map_or("", |m| m.text.as_str());
+            let mut t = TextBox::new(text);
+            t.place(0, false);
+            self.st.drafts.insert(Field::Memo, t);
+            self.set_field(Some(Field::Memo));
+        }
+        self.st.memo_view = view;
+        self.dirty |= topic::VIEW;
+    }
+    fn save_memos(&mut self) {
+        // Keep the draft and original list until the atomic write succeeds.
+        let mut next = self.st.memos.clone();
+        match self.st.memo_view {
+            MemoView::Write(index) => {
+                let text = self.st.draft(Field::Memo);
+                if text.trim().is_empty() {
+                    return;
+                }
+                let m = Memo { text: text.into(), at: util::now() };
+                if let Some(i) = index {
+                    let Some(old) = next.get_mut(i) else { return };
+                    *old = m;
+                } else {
+                    next.insert(0, m);
+                }
+            }
+            MemoView::Delete(i) if i < next.len() => {
+                next.remove(i);
+            }
+            _ => return,
+        }
+        if let Err(e) = store::save(&crate::app::file("notes.json"), &next) {
+            self.say(tr("That did not work"), &e.to_string());
+            return;
+        }
+        self.st.memos = next;
+        self.memo_view(MemoView::List);
+    }
     fn todos_changed(&mut self) {
         self.unsaved.todos = true;
         self.after(Tick::Save, 500);
@@ -542,6 +597,11 @@ impl App {
         };
         match f {
             Field::Search | Field::Filter | Field::Clips => {}
+            Field::Memo => {
+                if matches!(self.st.memo_view, MemoView::Write(_)) {
+                    self.save_memos();
+                }
+            }
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.

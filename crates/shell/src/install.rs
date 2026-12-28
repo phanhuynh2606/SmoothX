@@ -268,7 +268,9 @@ fn git_bash() -> Option<PathBuf> {
 pub fn claude_line() {
     let mut json = String::new();
     let _ = std::io::stdin().read_to_string(&mut json);
-    let plan = smooth_core::usage::claude(&json, util::now());
+    // A Claude Code session can still invoke an old status line after disconnection.
+    let ai = smooth_core::config::Config::load(&crate::app::file("config.toml")).ai;
+    let plan = ai.claude.then(|| smooth_core::usage::claude(&json, util::now())).flatten();
     if plan.is_some() {
         let _ = write_atomic(&crate::jobs::claude_file(), json.as_bytes());
     }
@@ -285,8 +287,10 @@ pub fn claude_line() {
             return;
         }
     }
+    if !ai.claude {
+        return;
+    }
     let v: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
-    let ai = smooth_core::config::Config::load(&crate::app::file("config.toml")).ai;
     let left = if ai.count == smooth_core::config::Count::Left { " left" } else { "" };
     let mut out = v.pointer("/model/display_name").and_then(|m| m.as_str()).unwrap_or("Claude").to_string();
     for w in plan.iter().flat_map(|p| &p.windows) {

@@ -9,7 +9,7 @@ use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
-use smooth_core::store::{OwnEvent, ScreenTime, Todo};
+use smooth_core::store::{Memo, OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
 use smooth_core::usage::Plan;
 use smooth_platform as os;
@@ -99,9 +99,17 @@ pub enum Tab {
     Notes,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoView {
+    List,
+    Write(Option<usize>),
+    Delete(usize),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,
+    Memo,
     Todo,
     Agenda,
     Timer,
@@ -192,6 +200,9 @@ pub enum Act {
     Edit(String),
     TodoDone(usize),
     TodoDelete(usize),
+    MemoView(MemoView),
+    MemoCopy(usize),
+    MemoDelete,
     NoteOpen(u32),
     /// Show a thread of T3 Code.
     Agent(String),
@@ -409,6 +420,8 @@ pub struct State {
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
+    pub memos: Vec<Memo>,
+    pub memo_view: MemoView,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
@@ -497,6 +510,8 @@ impl State {
             events: vec![],
             own: vec![],
             todos: vec![],
+            memos: vec![],
+            memo_view: MemoView::List,
             stash: Default::default(),
             screen: Default::default(),
             accounts: vec![],
