@@ -277,13 +277,18 @@ pub fn foreground(w: HWND) {
 }
 
 pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
+    try_thread(name, f);
+}
+pub fn try_thread(name: &str, f: impl FnOnce() + Send + 'static) -> bool {
     let r = std::thread::Builder::new().name(name.into()).stack_size(512 * 1024).spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         f();
     });
     if let Err(e) = r {
         eprintln!("cannot start a thread: {e}");
+        return false;
     }
+    true
 }
 
 pub fn process_path(pid: u32) -> Option<String> {

@@ -21,6 +21,8 @@ const ROW_RADIUS: f32 = 14.0;
 fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, tr("General")),
+        Page::Motion => (g::PLAY, tr("Motion")),
+        Page::Displays => (g::SCREEN, tr("Displays")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
         Page::Home => (g::HOME, tr("Home panel")),
@@ -44,8 +46,9 @@ pub fn draw(ui: &mut Ui, p: Page) {
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, 15.0, 600, c.text);
     nav.cut_top(6.0);
+    let step = (nav.h / Page::ALL.len() as f32).min(40.0);
     for x in Page::ALL {
-        let r = nav.cut_top(40.0).inset(0.0, 1.5);
+        let r = nav.cut_top(step).inset(0.0, 1.5);
         let on = x == p;
         let (gl, name) = page(x);
         if on {
@@ -62,8 +65,14 @@ pub fn draw(ui: &mut Ui, p: Page) {
     }
     ui.p.fill(rect(a.x, a.y + 16.0, 1.0, a.h - 32.0), 0.0, c.line);
     let mut a = a.inset(26.0, 16.0);
-    let mut head = a.cut_top(42.0);
+    let mut head = a.cut_top(if p == Page::Motion { 86.0 } else { 42.0 });
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
+    if p == Page::Motion {
+        let width = (ui.p.measure(tr("Test bounce"), 13.0, 600) + 52.0).clamp(128.0, 206.0);
+        ui.button(head.cut_right(width + 8.0).center(width, 34.0), Some(g::PLAY), tr("Test bounce"), Kind::Normal, Act::TestBounce);
+        let sample = head.cut_right(116.0).center(30.0, 30.0);
+        ui.out.sprites.push(Sprite { key: crate::surface::SAMPLE.into(), r: sample, draw: Drawn::Mark, magnify: false });
+    }
     ui.text(page(p).1, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
@@ -124,7 +133,8 @@ impl List<'_, '_, '_> {
         if let Some(q) = self.row(title, "", 250.0) {
             let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
             let label = match slide {
-                Slide::MagnifyScale => format!("{value:.2}×"),
+                Slide::MaxHops => format!("{value:.0}"),
+                Slide::BounceSpeed | Slide::MagnifyScale => format!("{value:.2}×"),
                 Slide::MagnifyRange => format!("{value:.0}"),
                 Slide::RevealDelay => format!("{value:.0} ms"),
                 _ => format!("{value:.0} px"),
@@ -252,7 +262,7 @@ fn rows(l: &mut List, p: Page) {
                 l.slider(tr("Blur"), cfg.menu.blur as f32, 0.0, 24.0, Slide::Blur);
                 l.toggle(tr("Highlight"), "", cfg.menu.highlight, |c| c.menu.highlight ^= true);
             }
-            accent(l, false);
+            accent(l, None);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
@@ -261,6 +271,50 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
             if !st.look.animations {
                 l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
+            }
+        }
+        Page::Motion => {
+            let b = &cfg.bar;
+            l.section(tr("Dock"));
+            l.toggle(tr("Bounce on app launch"), "", cfg.launch_bounce(), |c| c.bar.launch_bounce = Some(!c.launch_bounce()));
+            l.slider(tr("Height"), b.bounce_height as f32, 6.0, 36.0, Slide::BounceHeight);
+            l.slider(tr("Speed"), b.bounce_speed, 0.5, 2.0, Slide::BounceSpeed);
+            l.slider(tr("Maximum hops"), b.max_hops as f32, 1.0, 12.0, Slide::MaxHops);
+            l.section(tr("Motion"));
+            l.toggle(tr("Panels"), "", b.animate_panels, |c| c.bar.animate_panels ^= true);
+            l.toggle(tr("Page transitions"), "", b.animate_content, |c| c.bar.animate_content ^= true);
+            l.toggle(tr("Notch"), "", b.animate_notch, |c| c.bar.animate_notch ^= true);
+            l.toggle(tr("Press feedback"), "", b.press_feedback, |c| c.bar.press_feedback ^= true);
+            if !st.look.animations {
+                l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
+            }
+        }
+        Page::Displays => {
+            l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
+            l.toggle(tr("Shared across monitors"), "", !cfg.menu.per_monitor, |c| c.menu.per_monitor ^= true);
+            if !cfg.bar.menu_bar() {
+                l.note(tr("Widgets and pill at the top, apps at the bottom"));
+            }
+            if cfg.menu.per_monitor {
+                for (&id, name) in &st.displays {
+                    l.section(name);
+                    l.slider(tr("Thickness"), st.thickness(id) as f32, 32.0, 52.0, Slide::DisplayThickness(name.clone()));
+                    for &i in &cfg.bar.order {
+                        if matches!(i, Island::Pill | Island::Apps | Island::ShowDesktop) {
+                            continue;
+                        }
+                        zones(l, i, Some(id));
+                    }
+                    let key = name.clone();
+                    l.button(
+                        tr("Shared across monitors"),
+                        "",
+                        tr("Apply"),
+                        Act::Set(Rc::new(move |c| {
+                            c.menu.displays.remove(&key);
+                        })),
+                    );
+                }
             }
         }
         Page::Bar => {
@@ -326,7 +380,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Recycle Bin"), "", b.recycle_bin, |c| c.bar.recycle_bin ^= true);
             l.toggle(tr("Recently closed apps"), "", b.show_recent, |c| c.bar.show_recent ^= true);
             l.pick(tr("Running indicator"), "", picks!(b.indicator,bar.indicator;tr("Auto")=>Indicator::Auto,tr("Dot")=>Indicator::Dot,tr("Line")=>Indicator::Pill,tr("Off")=>Indicator::Hidden));
-            accent(l, true);
+            accent(l, Some(Island::Apps));
             l.toggle(tr("Attention badge"), "", b.attention, |c| c.bar.attention ^= true);
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
@@ -619,17 +673,28 @@ fn menu_settings(l: &mut List) {
         if matches!(i, Island::Apps | Island::Pill | Island::ShowDesktop) {
             continue;
         }
-        let choices = [(tr("Left"), Zone::Left), (tr("Center"), Zone::Center), (tr("Right"), Zone::Right)].map(|(label, z)| {
-            (
-                label.into(),
-                m.zone(i) == z,
-                Act::Set(Rc::new(move |c| {
-                    c.menu.zones.insert(i, z);
-                })),
-            )
-        });
-        l.choose(if i == Island::Status { tr("Quick settings") } else { island_name(i) }, "", &choices);
+        zones(l, i, None);
+        if matches!(i, Island::Status | Island::Tray) {
+            continue;
+        }
+        let style = m.widgets.get(&i).cloned().unwrap_or_default();
+        let icons = [(tr("Auto"), WidgetIcon::Auto), ("★", WidgetIcon::Star), (tr("Hidden"), WidgetIcon::Hidden)]
+            .map(|(name, v)| (name.into(), style.icon == v, Act::Set(Rc::new(move |c| c.menu.widgets.entry(i).or_default().icon = v))));
+        l.choose(tr("Icon"), island_name(i), &icons);
+        l.field(tr("Label"), island_name(i), Field::WidgetLabel(i), island_name(i));
+        l.switch(tr("Compact"), island_name(i), style.compact, Act::Set(Rc::new(move |c| c.menu.widgets.entry(i).or_default().compact = !style.compact)));
+        accent(l, Some(i));
     }
+}
+
+fn zones(l: &mut List, i: Island, monitor: Option<isize>) {
+    let st = l.ui.st;
+    let zone = monitor.map_or_else(|| st.cfg.menu.zone(i), |id| st.zone(id, i));
+    let choices = [(tr("Left"), Zone::Left), (tr("Center"), Zone::Center), (tr("Right"), Zone::Right)].map(|(label, z)| {
+        let name = monitor.and_then(|id| st.displays.get(&id)).cloned();
+        (label.into(), zone == z, Act::Set(Rc::new(move |c| c.menu.set_zone(name.as_deref(), i, z))))
+    });
+    l.choose(if i == Island::Status { tr("Quick settings") } else { island_name(i) }, "", &choices);
 }
 
 fn appearance(l: &mut List) {
@@ -715,16 +780,20 @@ fn presets(l: &mut List) {
     }
 }
 
-fn accent(l: &mut List, dock: bool) {
+fn accent(l: &mut List, target: Option<Island>) {
     let st = l.ui.st;
-    let (cur, title, sub) = if dock { (&st.cfg.bar.active_color, tr("Active app"), tr("Accent")) } else { (&st.cfg.look.accent, tr("Accent"), tr("Automatic follows the wallpaper")) };
+    let (cur, title, sub) = match target {
+        Some(Island::Apps) => (st.cfg.bar.active_color.as_str(), tr("Active app"), tr("Accent")),
+        Some(i) => (st.cfg.menu.widgets.get(&i).map_or("", |style| style.color.as_str()), tr("Accent"), island_name(i)),
+        None => (st.cfg.look.accent.as_str(), tr("Accent"), tr("Automatic follows the wallpaper")),
+    };
     let Some(q) = l.row(title, sub, 321.0) else {
         return;
     };
     let c = l.ui.c;
     let choices = ["", "windows", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
     let mut x = q.right();
-    for hex in choices.iter().rev().filter(|hex| !dock || **hex != "windows") {
+    for hex in choices.iter().rev().filter(|hex| target.is_none() || **hex != "windows") {
         let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
         x -= 31.0;
         let letter = match *hex {
@@ -733,12 +802,12 @@ fn accent(l: &mut List, dock: bool) {
             _ => "",
         };
         let own = st.look.accent.filter(|_| *hex == "windows").map(|c| smooth_core::color::readable(smooth_core::color::rgb(c)));
-        let col = own.or(smooth_core::color::Color::parse(hex)).unwrap_or(if dock { c.accent } else { st.accent });
+        let col = own.or(smooth_core::color::Color::parse(hex)).unwrap_or(if target.is_some() { c.accent } else { st.accent });
         l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
         if !letter.is_empty() {
             l.ui.center(letter, r, 11.0, 600, smooth_core::color::rgb(0x101014));
         }
-        if *hex == cur.as_str() {
+        if *hex == cur {
             l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
         }
         let v = hex.to_string();
@@ -747,7 +816,17 @@ fn accent(l: &mut List, dock: bool) {
             "windows" => tr("As in Windows"),
             _ => hex,
         };
-        l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| if dock { c.bar.active_color = v.clone() } else { c.look.accent = v.clone() }))).role = Role::Radio(*hex == cur.as_str());
+        l.ui.spot(
+            r,
+            name,
+            13.0,
+            Act::Set(Rc::new(move |c| match target {
+                Some(Island::Apps) => c.bar.active_color = v.clone(),
+                Some(i) => c.menu.widgets.entry(i).or_default().color = v.clone(),
+                None => c.look.accent = v.clone(),
+            })),
+        )
+        .role = Role::Radio(*hex == cur);
     }
 }
 

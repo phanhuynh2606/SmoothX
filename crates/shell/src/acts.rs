@@ -3,7 +3,7 @@ use crate::app::{App, Tick};
 use crate::jobs;
 use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
-use crate::surface::{Poke, STEP};
+use crate::surface::{Poke, SAMPLE};
 use crate::views::topic;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
@@ -39,6 +39,9 @@ impl App {
         }
         match a {
             Act::None | Act::Slide(_) => {}
+            Act::TestBounce => {
+                self.starts(SAMPLE);
+            }
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
@@ -138,6 +141,9 @@ impl App {
             }
             Act::Window(h) => {
                 self.close(false);
+                if let Some(id) = self.st.owner.get(&h).cloned() {
+                    self.poke(&id, Poke::Focus);
+                }
                 wins::activate(h);
             }
             Act::ShowDesktop => self.show_desktop(),
@@ -488,13 +494,13 @@ impl App {
             }
             Some(_) => {
                 self.close(false);
-                self.poke(id, Poke::Hop(STEP));
+                self.poke(id, Poke::Focus);
                 // The one at the very back comes next, so clicking again goes through all of them.
                 wins::activate(*w.last().unwrap());
             }
             None => {
                 self.close(false);
-                self.poke(id, Poke::Hop(STEP));
+                self.poke(id, Poke::Focus);
                 wins::activate(first);
             }
         }
@@ -507,16 +513,22 @@ impl App {
             return self.launch(id.to_string(), false);
         };
         self.close(false);
-        self.poke(id, Poke::Hop(STEP));
+        self.poke(id, Poke::Focus);
         wins::activate(w);
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();
         self.close(false);
-        self.starts(&id);
-        util::thread("launch", move || {
-            apps::launch(&id, admin);
-        });
+        let ticket = self.starts(&id);
+        let link = self.link.clone();
+        let target = id.clone();
+        if !util::try_thread("launch", move || {
+            if !apps::launch(&target, admin) {
+                link.send(jobs::Msg::LaunchFailed(target, ticket));
+            }
+        }) {
+            self.stop_hop(&id);
+        }
     }
     fn timer(&mut self, secs: i64, focus: bool) {
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
@@ -698,7 +710,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::WidgetLabel(_) | Field::Github => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -707,6 +719,7 @@ impl App {
         let t = self.st.draft(f).trim().to_string();
         match f {
             Field::Name => self.set(|c| c.general.name = t),
+            Field::WidgetLabel(i) => self.set(|c| c.menu.widgets.entry(i).or_default().label = t),
             Field::Font => self.set(|c| c.look.font = t),
             Field::Github => {
                 // A pasted address of the profile is fine too.

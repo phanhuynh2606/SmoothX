@@ -319,7 +319,7 @@ impl Overlay {
         // Explorer identifies each app bar by HWND. Both overlay windows receive STRIP.
         for (n, hwnd) in [self.show, self.input].into_iter().enumerate() {
             if let Some(edge) = st.cfg.bar.edges().get(n).filter(|e| st.cfg.bar.reserves(**e)) {
-                let height = (layout::strip(st, *edge) * self.scale).round() as i32;
+                let height = (layout::strip(st, self.m.id, *edge) * self.scale).round() as i32;
                 self.strips[n].get_or_insert_with(|| Strip::new(hwnd, win::STRIP)).set(&self.m, native_edge(&st.cfg.bar, *edge), height);
             } else {
                 self.strips[n] = None;
@@ -338,14 +338,14 @@ impl Overlay {
             .bar
             .edges()
             .iter()
-            .any(|e| st.cfg.bar.reserves(*e) && smooth_platform::taskbar::strip_uncovered(work, &self.m, native_edge(&st.cfg.bar, *e), (layout::strip(st, *e) * self.scale).round() as i32))
+            .any(|e| st.cfg.bar.reserves(*e) && smooth_platform::taskbar::strip_uncovered(work, &self.m, native_edge(&st.cfg.bar, *e), (layout::strip(st, self.m.id, *e) * self.scale).round() as i32))
         {
             self.reserve(st, true);
         }
     }
     /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.
     pub fn area(&self, st: &State, edge: Edge) -> (i32, i32, i32, i32) {
-        let (m, h) = (&self.m, ((layout::strip(st, edge) + 4.0 - layout::MARGIN) * self.scale).round() as i32);
+        let (m, h) = (&self.m, ((layout::strip(st, self.m.id, edge) + 4.0 - layout::MARGIN) * self.scale).round() as i32);
         let r = smooth_platform::taskbar::strip_rect(m, native_edge(&st.cfg.bar, edge), h);
         (r.left, r.top, r.right, r.bottom)
     }
@@ -392,6 +392,7 @@ impl Overlay {
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
 
+        let island_time = |i| if i == Island::Pill && st.cfg.bar.menu_bar() && motion.instant_notch { Duration::ZERO } else { motion.popover() };
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
@@ -402,7 +403,8 @@ impl Overlay {
                     let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
                     // Growing swings a little, going back does not.
                     let spring = match panel {
-                        _ if *i == Island::Apps || held || unseen || (st.cfg.bar.menu_bar() && matches!(i, Island::Pill | Island::Status)) => None,
+                        _ if *i == Island::Apps || held || unseen || st.cfg.bar.menu_bar() && *i == Island::Status => None,
+                        _ if st.cfg.bar.menu_bar() && *i == Island::Pill && matches!(what, What::Island(_)) && s.what == what => motion.notch(),
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
@@ -428,7 +430,7 @@ impl Overlay {
                         c.stow()?;
                         s.glass.show()?;
                     } else {
-                        s.glass.pop_in(px(*r, self.scale).center_point(), motion.popover())?;
+                        s.glass.pop_in(px(*r, self.scale).center_point(), island_time(*i))?;
                     }
                     self.carriers.push((*i, c));
                     self.bar.push((*i, s));
@@ -436,7 +438,7 @@ impl Overlay {
             }
         }
         for (i, s) in old {
-            s.glass.pop_out(motion.popover())?;
+            s.glass.pop_out(island_time(i))?;
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
             self.leaving.push((s, c));
         }
@@ -471,10 +473,18 @@ impl Overlay {
                     s.glass.set_anchor(anchor.0, anchor.1)?;
                     // From one app to the next the pointer is waiting for the pictures.
                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
-                    s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| quick).or(motion.panel()) })?;
+                    s.update(&cx, &p.what, r, dirty, if jump || motion.instant_panels { None } else { motion.follow().filter(|_| quick).or(motion.panel()) })?;
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
+                    if let Some(index) = self.leaving.iter().position(|(old, c)| c.is_none() && old.what == p.what && old.glass.leaving()) {
+                        let (mut s, _) = self.leaving.remove(index);
+                        s.glass.set_anchor(anchor.0, anchor.1)?;
+                        s.update(&cx, &p.what, r, views::topic::ALL, motion.panel())?;
+                        s.glass.resume(motion.panel_time())?;
+                        *slot = Some(s);
+                        continue;
+                    }
                     let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
@@ -482,13 +492,13 @@ impl Overlay {
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
                         _ => (p.from.cx(), if anchor.1 == 1.0 { r.bottom() } else { r.y }),
                     };
-                    let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
+                    let time = if p.what == What::Switcher { motion.panel_time().mul_f32(0.6) } else { motion.panel_time() };
                     s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
                     *slot = Some(s);
                 }
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
-                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    s.glass.pop_out(motion.panel_time().mul_f32(0.8))?;
                     self.leaving.push((s, None));
                 }
                 (None, None) => {}
@@ -823,7 +833,7 @@ impl Overlay {
         let mut longest = Duration::ZERO;
         for (i, s, c, on) in list {
             let edge = st.cfg.bar.edge_for(i);
-            let distance = (layout::strip(st, edge) + 18.0) * self.scale;
+            let distance = (layout::strip(st, self.m.id, edge) + 18.0) * self.scale;
             let dy = if edge == Edge::Bottom { distance } else { -distance };
             let f = far(s.rect);
             // Gathered under the pointer, from where they spread out.

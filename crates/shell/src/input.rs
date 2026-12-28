@@ -39,6 +39,7 @@ pub enum Grab {
     /// An app being moved along the bar.
     App(String, isize),
     Island(Island),
+    Widget(Island),
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -139,8 +140,20 @@ impl App {
                         let place = *place;
                         self.hide_tip();
                         self.feel(n, Slot::Bar(Island::Apps), place, None);
+                        self.stop_hop(&key);
+                        self.poke(&key, Poke::Settle);
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x, y);
+                    }
+                    (Slot::Bar(Island::Status), None) if far > ISLAND_DRAG && self.st.cfg.bar.menu_bar() && self.shown.panel.is_none() => {
+                        let place = *place;
+                        let Some(i) = self.screens[n].spot(Slot::Bar(Island::Status), place).and_then(|(s, _)| s.widget) else { return };
+                        self.hide_tip();
+                        self.feel(n, Slot::Bar(Island::Status), place, None);
+                        util::pressed(VK_ESCAPE);
+                        self.grab = Grab::Widget(i);
+                        self.drag_widget(n, i, x, y);
+                        self.after(Tick::WidgetDrag, 40);
                     }
                     (Slot::Bar(i), None)
                         if far > ISLAND_DRAG
@@ -183,6 +196,7 @@ impl App {
                 self.place_caret(n, slot, f, x, y, true);
             }
             Grab::App(..) => self.drag_app(n, x, y),
+            Grab::Widget(i) => self.drag_widget(n, *i, x, y),
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
@@ -438,7 +452,7 @@ impl App {
     }
     /// The glass gives way a little under the finger.
     fn squeeze(&mut self, n: usize, slot: Slot, down: bool) {
-        if self.st.cfg.bar.menu_bar() && matches!(slot, Slot::Bar(Island::Pill | Island::Status)) {
+        if self.motion.no_press || self.st.cfg.bar.menu_bar() && matches!(slot, Slot::Bar(Island::Pill | Island::Status)) {
             return;
         }
         let on = if down { self.motion.feedback() } else { self.motion.bounce() };
@@ -470,6 +484,11 @@ impl App {
                 }
                 let at = At { monitor, slot, from, x, y };
                 match button {
+                    Button::Left if win::held(VK_SHIFT) && matches!(spot.act, Act::App(_)) => {
+                        if let Act::App(id) = spot.act {
+                            self.act(Act::NewWindow(id), at);
+                        }
+                    }
                     Button::Left => self.act(spot.act, at),
                     Button::Right => {
                         // The menu is about this one, so the card next to the results should be too.
@@ -503,6 +522,10 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::Widget(i) => {
+                self.drag_widget(n, i, x, y);
+                self.finish_widget(button == Button::Left && !util::pressed(VK_ESCAPE));
+            }
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -535,6 +558,7 @@ impl App {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Widget(_) => self.finish_widget(false),
             Grab::Window => {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
@@ -586,6 +610,10 @@ impl App {
             Slide::Curve => self.set(|c| c.menu.curve = (22.0 * v).round() as u8),
             Slide::Blur => self.set(|c| c.menu.blur = (24.0 * v).round() as u8),
             Slide::Radius => self.set(|c| c.bar.radius = (Bar::RADIUS_MAX * v).round()),
+            Slide::BounceHeight => self.set(|c| c.bar.bounce_height = (6.0 + 30.0 * v).round() as u8),
+            Slide::BounceSpeed => self.set(|c| c.bar.bounce_speed = 0.5 + (v * 30.0).round() / 20.0),
+            Slide::MaxHops => self.set(|c| c.bar.max_hops = 1 + (11.0 * v).round() as u8),
+            Slide::DisplayThickness(name) => self.set(|c| c.menu.displays.entry(name.clone()).or_default().thickness = Some((32.0 + 20.0 * v).round() as u8)),
             Slide::MagnifyScale => self.set(|c| c.bar.magnify_scale = 1.0 + (v * 20.0).round() / 20.0),
             Slide::MagnifyRange => self.set(|c| c.bar.magnify_range = 1 + (v * 4.0).round() as u8),
             Slide::RevealDelay => self.set(|c| c.bar.reveal_delay_ms = (v * Bar::MAX_DELAY as f32).round() as u16),
@@ -637,6 +665,51 @@ impl App {
         let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();
         if pins != self.st.pins() {
             self.set(|c| c.bar.pins = Some(pins));
+        }
+    }
+    fn drag_widget(&mut self, n: usize, i: Island, x: f32, y: f32) {
+        use smooth_core::config::Zone;
+        let screen = &self.screens[n];
+        let target = screen.island(Island::Status).filter(|r| r.contains(x, y)).map(|r| {
+            let u = (x - r.x) / r.w;
+            (
+                screen.m.id,
+                i,
+                if u < 1.0 / 3.0 {
+                    Zone::Left
+                } else if u < 2.0 / 3.0 {
+                    Zone::Center
+                } else {
+                    Zone::Right
+                },
+            )
+        });
+        if self.st.drop_zone != target {
+            self.st.drop_zone = target;
+            self.dirty |= topic::CLOCK;
+        }
+    }
+    fn finish_widget(&mut self, commit: bool) {
+        self.cancel(Tick::WidgetDrag);
+        self.dirty |= topic::CLOCK;
+        if let Some((monitor, i, z)) = self.st.drop_zone.take().filter(|_| commit) {
+            let screen = self.screen(monitor);
+            // A crowded zone may have no room even for the compact target.
+            if screen.and_then(|s| s.surface(Slot::Bar(Island::Status))).is_some_and(|s| s.page.out.spots.iter().any(|spot| spot.widget == Some(i))) {
+                let name = self.st.displays.get(&monitor).cloned();
+                self.set(|c| c.menu.set_zone(name.as_deref(), i, z));
+            }
+        }
+    }
+    pub fn widget_escape(&mut self, escape: bool) {
+        if !matches!(self.grab, Grab::Widget(_)) {
+            return;
+        }
+        if escape || util::pressed(VK_ESCAPE) {
+            self.let_go();
+            win::capture(None);
+        } else {
+            self.after(Tick::WidgetDrag, 40);
         }
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
@@ -875,6 +948,9 @@ impl App {
 
     fn key_down(&mut self, k: u16) {
         let k = VIRTUAL_KEY(k);
+        if k == VK_ESCAPE && matches!(self.grab, Grab::Widget(_)) {
+            return self.widget_escape(true);
+        }
         self.key_used = false;
         if self.composing() {
             return;

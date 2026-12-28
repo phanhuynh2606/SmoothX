@@ -412,6 +412,13 @@ impl Glass {
         fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)?;
         zoom(&self.root, Some(0.93), 1.0, time)
     }
+    /// Reverse a pending exit from its current compositor values.
+    pub fn resume(&self, time: Duration) -> Result<()> {
+        self.visible.set(true);
+        self.fade_until.set(None);
+        fade(&self.root, None, 1.0, time, Duration::ZERO)?;
+        zoom(&self.root, None, 1.0, time)
+    }
     pub fn pop_out(&self, time: Duration) -> Result<()> {
         if time.is_zero() || !self.visible() {
             return self.hide();

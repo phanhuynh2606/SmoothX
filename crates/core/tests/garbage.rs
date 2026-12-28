@@ -220,6 +220,60 @@ icons={app="monochrome"}
 }
 
 #[test]
+fn bounce_transitions_and_display_overrides_survive_bad_fields() {
+    use config::{Config, Island, WidgetIcon, Zone};
+    let base = "[bar]\norder=['notes','status','apps','pill']\nhide_idle_pill=true\n";
+    let old = Config::parse(base);
+    let b = &old.bar;
+    assert_eq!((b.bounce_height, b.bounce_speed, b.max_hops), (15, 1.0, 8));
+    assert!(b.animate_content && b.animate_panels && b.animate_notch && b.press_feedback && !old.menu.per_monitor);
+    for key in [
+        "bounce_height=-1",
+        "bounce_speed=nan",
+        "bounce_speed=inf",
+        "max_hops='12'",
+        "animate_content=0",
+        "animate_panels=[]",
+        "animate_notch='on'",
+        "press_feedback=1",
+        "[menu]\nwidgets=9",
+        "[menu]\nper_monitor=[]",
+        "[menu]\ndisplays='none'",
+    ] {
+        assert_eq!(Config::parse(&format!("{base}{key}")), old, "{key}");
+    }
+    for (n, k, h, s, count) in [(0, 0.1, 6, 0.5, 1), (200, 7.5, 36, 2.0, 12)] {
+        let cfg = Config::parse(&format!("{base}bounce_height={n}\nbounce_speed={k}\nmax_hops={n}"));
+        assert_eq!((cfg.bar.bounce_height, cfg.bar.bounce_speed, cfg.bar.max_hops), (h, s, count));
+    }
+    let mut cfg = Config::parse(&format!(
+        "{base}{}",
+        r#"
+dual=true
+[menu]
+per_monitor=true
+[menu.widgets.notes]
+label=" My work "
+icon="star"
+color="invalid"
+compact=true
+[menu.displays.D1]
+thickness=200
+"#
+    ));
+    let w = &cfg.menu.widgets[&Island::Notes];
+    assert!(w.color.is_empty() && w.compact && w.label == "My work" && w.icon == WidgetIcon::Star);
+    assert_eq!(cfg.menu.displays["D1"].thickness, Some(52));
+    cfg.menu.set_zone(Some("D1"), Island::Notes, Zone::Right);
+    assert_eq!(cfg.menu.zone(Island::Notes), Zone::Left);
+    cfg.bar.dual = false;
+    let saved = Config::parse(&toml::to_string(&cfg).unwrap());
+    assert_eq!(saved.bar.order, old.bar.order);
+    assert_eq!(saved.menu, cfg.menu);
+    assert!(saved.bar.hide_idle_pill);
+}
+
+#[test]
 fn typed_text() {
     let today = Date::new(2026, 12, 24);
     feed(&["Dentist at 3 pm tomorrow", "Dentysta jutro o 15:30", "Obiad w czwartek 12.00", "1h 30m"], |t| {

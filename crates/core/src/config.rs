@@ -54,6 +54,23 @@ choice!(
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(VisualPreset { SmoothX, MacBookPro, LiquidGlass, Custom });
 choice!(Zone { Right, Left, Center });
+choice!(WidgetIcon { Auto, Star, Hidden });
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WidgetStyle {
+    pub icon: WidgetIcon,
+    pub label: String,
+    pub color: String,
+    pub compact: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Display {
+    pub thickness: Option<u8>,
+    pub zones: BTreeMap<Island, Zone>,
+}
 choice!(Notch { Always, ActiveOnly, Off });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -244,6 +261,13 @@ pub struct Bar {
     pub magnify: bool,
     /// None follows the motion style as in 0.6.0.
     pub launch_bounce: Option<bool>,
+    pub bounce_height: u8,
+    pub bounce_speed: f32,
+    pub max_hops: u8,
+    pub animate_panels: bool,
+    pub animate_content: bool,
+    pub animate_notch: bool,
+    pub press_feedback: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -478,6 +502,9 @@ pub struct MenuBar {
     pub clock: Zone,
     pub battery: Zone,
     pub zones: BTreeMap<Island, Zone>,
+    pub widgets: BTreeMap<Island, WidgetStyle>,
+    pub per_monitor: bool,
+    pub displays: BTreeMap<String, Display>,
     pub music: bool,
     pub timer: bool,
     pub volume: bool,
@@ -502,6 +529,9 @@ impl Default for MenuBar {
             clock: Zone::Left,
             battery: Zone::Right,
             zones: BTreeMap::new(),
+            widgets: BTreeMap::new(),
+            per_monitor: false,
+            displays: BTreeMap::new(),
             music: true,
             timer: true,
             volume: true,
@@ -515,6 +545,13 @@ impl Default for MenuBar {
 }
 
 impl MenuBar {
+    pub fn set_zone(&mut self, name: Option<&str>, i: Island, z: Zone) {
+        if let Some(name) = name.filter(|_| self.per_monitor) {
+            self.displays.entry(name.to_owned()).or_default().zones.insert(i, z);
+        } else {
+            self.zones.insert(i, z);
+        }
+    }
     pub fn zone(&self, i: Island) -> Zone {
         self.zones.get(&i).copied().unwrap_or(if matches!(i, Island::Status | Island::Tray | Island::Cpu | Island::Memory | Island::Disk | Island::Network) { Zone::Right } else { Zone::Left })
     }
@@ -542,7 +579,10 @@ impl MenuBar {
         }
     }
     pub fn notch_height(&self) -> f32 {
-        (self.height as f32).max(self.thickness as f32 + 12.0)
+        self.notch_height_for(self.thickness)
+    }
+    pub fn notch_height_for(&self, thickness: u8) -> f32 {
+        (self.height as f32).max(thickness as f32 + 12.0)
     }
 }
 
@@ -591,6 +631,13 @@ impl Default for Bar {
             recycle_bin: false,
             magnify: true,
             launch_bounce: None,
+            bounce_height: 15,
+            bounce_speed: 1.0,
+            max_hops: 8,
+            animate_panels: true,
+            animate_content: true,
+            animate_notch: true,
+            press_feedback: true,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
@@ -713,6 +760,9 @@ impl Config {
             }
         }
         let b = &mut self.bar;
+        b.bounce_height = b.bounce_height.clamp(6, 36);
+        b.max_hops = b.max_hops.clamp(1, 12);
+        b.bounce_speed = if b.bounce_speed.is_finite() { b.bounce_speed.clamp(0.5, 2.0) } else { 1.0 };
         b.reveal_delay_ms = b.reveal_delay_ms.min(Bar::MAX_DELAY);
         b.magnify_scale = if b.magnify_scale.is_finite() { b.magnify_scale.clamp(1.0, 2.0) } else { 1.4 };
         b.magnify_range = b.magnify_range.clamp(1, 5);
@@ -721,6 +771,15 @@ impl Config {
         }
         b.trim_recent();
         let m = &mut self.menu;
+        for d in m.displays.values_mut() {
+            d.thickness = d.thickness.map(|t| t.clamp(32, 52));
+        }
+        for style in m.widgets.values_mut() {
+            if Color::parse(&style.color).is_none() {
+                style.color.clear();
+            }
+            style.label = style.label.trim().chars().filter(|c| !c.is_control()).take(32).collect();
+        }
         m.thickness = m.thickness.clamp(32, 52);
         m.margin = m.margin.map(|v| v.min(120));
         m.radius = m.radius.map(|v| v.min(24));

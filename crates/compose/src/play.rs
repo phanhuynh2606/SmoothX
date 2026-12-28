@@ -1,6 +1,6 @@
 //! What makes the bar feel alive: coming out from under the pointer, icons that give way and hop,
 //! light spreading from a click. All of it runs in the compositor. Sizes are physical pixels.
-use crate::glass::{fade, go, scale, single, span, ui_color, Glass};
+use crate::glass::{fade, go, scale, span, ui_color, Glass};
 use crate::{Bitmap, Gfx, Painter};
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
@@ -60,37 +60,43 @@ impl Carrier {
     }
 }
 
-/// Leave the ground and land again, `up` pixels high, squashed a little on both occasions.
-/// The centre point of the visual is where it stands.
-pub fn hop(v: &Visual, up: f32, time: Duration) -> Result<()> {
+/// The outer holder owns the lens and position. Only the inner picture is reset.
+pub fn settle(v: &Visual) -> Result<()> {
+    for name in [h!("Offset.X"), h!("Offset.Y"), h!("Scale.X"), h!("Scale.Y")] {
+        v.StopAnimation(name)?;
+    }
+    v.SetOffset(Vector3::default())?;
+    v.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 })
+}
+
+/// Signed physical displacement along the screen normal.
+pub fn hop(v: &Visual, horizontal: bool, distance: f32, time: Duration) -> Result<()> {
+    settle(v)?;
     if time.is_zero() {
         return Ok(());
     }
     let c = v.Compositor()?;
-    let rise = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.2, Y: 0.75 }, Vector2 { X: 0.45, Y: 1.0 })?;
-    let fall = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.55, Y: 0.0 }, Vector2 { X: 0.8, Y: 0.25 })?;
-    let move_through = |name: &HSTRING, keys: &[(f32, f32, &CubicBezierEasingFunction)]| -> Result<()> {
-        let a = c.CreateScalarKeyFrameAnimation()?;
-        for (t, x, e) in keys {
-            a.InsertKeyFrameWithEasingFunction(*t, *x, *e)?;
+    let rise = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.25, Y: 0.6 }, Vector2 { X: 0.55, Y: 1.0 })?;
+    let fall = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.48, Y: 0.0 }, Vector2 { X: 0.8, Y: 0.4 })?;
+    let linear = c.CreateLinearEasingFunction()?;
+    let offset = c.CreateScalarKeyFrameAnimation()?;
+    let across = c.CreateScalarKeyFrameAnimation()?;
+    let normal = c.CreateScalarKeyFrameAnimation()?;
+    for (i, (t, y, w, h)) in smooth_motion::HOP.into_iter().enumerate() {
+        match i {
+            3 | 6 => offset.InsertKeyFrameWithEasingFunction(t, distance * y, &rise)?,
+            5 | 7 => offset.InsertKeyFrameWithEasingFunction(t, distance * y, &fall)?,
+            _ => offset.InsertKeyFrameWithEasingFunction(t, distance * y, &linear)?,
         }
-        a.SetDuration(span(time))?;
-        v.StartAnimation(name, &a)
-    };
-    move_through(h!("Offset.Y"), &[(0.08, 0.0, &fall), (0.36, -up, &rise), (0.64, 0.0, &fall), (0.80, -up * 0.16, &rise), (1.0, 0.0, &fall)])?;
-    move_through(h!("Scale.X"), &[(0.08, 1.08, &fall), (0.24, 0.95, &rise), (0.60, 0.98, &fall), (0.70, 1.10, &rise), (1.0, 1.0, &rise)])?;
-    move_through(h!("Scale.Y"), &[(0.08, 0.88, &fall), (0.24, 1.07, &rise), (0.60, 1.02, &fall), (0.70, 0.88, &rise), (1.0, 1.0, &rise)])
-}
-/// Sink by about `down` pixels and come back up: what it stands for went away.
-pub fn dip(v: &Visual, down: f32, on: Option<Spring>) -> Result<()> {
-    let Some(s) = on else { return Ok(()) };
-    let a = v.Compositor()?.CreateSpringScalarAnimation()?;
-    a.SetDampingRatio(s.zeta)?;
-    a.SetPeriod(span(s.period()))?;
-    a.SetFinalValue(&single(0.0)?)?;
-    a.SetInitialVelocity(down * s.omega * 1.7)?;
-    v.StartAnimation(h!("Offset.Y"), &a)?;
-    scale(v, None, 1.0, on, Duration::ZERO)
+        across.InsertKeyFrame(t, w)?;
+        normal.InsertKeyFrame(t, h)?;
+    }
+    let (axis, x, y) = if horizontal { (h!("Offset.X"), normal, across) } else { (h!("Offset.Y"), across, normal) };
+    for (name, animation) in [(axis, offset), (h!("Scale.X"), x), (h!("Scale.Y"), y)] {
+        animation.SetDuration(span(time))?;
+        v.StartAnimation(name, &animation)?;
+    }
+    Ok(())
 }
 
 /// Round light, fading towards its rim.

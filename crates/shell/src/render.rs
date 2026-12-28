@@ -97,6 +97,22 @@ pub fn run(args: &[String]) -> Result<()> {
                 }
                 st.cfg.repair();
             }
+            if has("displays") {
+                st.displays = [(1, "DISPLAY1".into()), (2, "DISPLAY2".into())].into();
+                st.cfg.menu.per_monitor = true;
+                st.cfg.bar.order.retain(|i| matches!(i, Island::Apps | Island::Pill | Island::Notes));
+                st.cfg.bar.all_screens = true;
+                st.cfg.menu.displays.entry("DISPLAY1".into()).or_default().thickness = Some(48);
+            }
+            if has("widgets") {
+                use smooth_core::config::{WidgetIcon, WidgetStyle, Zone};
+                st.cfg.menu.widgets.insert(Island::Notes, WidgetStyle { icon: WidgetIcon::Star, label: "Studio".into(), color: "#facc15".into(), compact: false });
+                st.cfg.menu.widgets.insert(Island::Memory, WidgetStyle { compact: true, color: "#4ade80".into(), ..Default::default() });
+                st.cfg.menu.widgets.insert(Island::Cpu, WidgetStyle { icon: WidgetIcon::Hidden, label: "CPU".into(), color: "#7aa2f7".into(), compact: false });
+                if has("drag") {
+                    st.drop_zone = Some((1, Island::Notes, Zone::Center));
+                }
+            }
             st.cfg.bar.dual |= has("dual");
             st.cfg.bar.hide_idle_pill = val("greeting") == Some("off") || st.cfg.bar.menu_bar();
             if let Some(radius) = val("radius").and_then(|s| s.parse().ok()) {

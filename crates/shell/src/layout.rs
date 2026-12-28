@@ -24,7 +24,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     out
 }
 
-pub fn strip(st: &State, edge: Edge) -> f32 {
+pub fn strip(st: &State, monitor: isize, edge: Edge) -> f32 {
     let m = &st.cfg.menu;
     if st.cfg.bar.edge_for(Island::Apps) == edge {
         return STRIP.max(st.cfg.bar.icon_size + 18.0 + (st.cfg.bar.icon_size * 0.25).round().max(MARGIN));
@@ -33,9 +33,9 @@ pub fn strip(st: &State, edge: Edge) -> f32 {
         return STRIP;
     }
     if m.notch == Notch::Off {
-        m.top(st.cfg.bar.visual_preset) + m.thickness as f32
+        m.top(st.cfg.bar.visual_preset) + st.thickness(monitor) as f32
     } else {
-        m.notch_height() + 6.0
+        m.notch_height_for(st.thickness(monitor)) + 6.0
     }
 }
 
@@ -44,11 +44,11 @@ fn top_row(st: &State, ctx: Ctx, grown: Option<(Island, (f32, f32))>, out: &mut 
     let preset = st.cfg.bar.visual_preset;
     let margin = m.margin(preset, ctx.w);
     let y = m.top(preset);
-    let rail = rect(margin, y, ctx.w - 2.0 * margin, m.thickness as f32);
+    let rail = rect(margin, y, ctx.w - 2.0 * margin, st.thickness(ctx.monitor) as f32);
     if let Some((i, (w, h))) = grown {
         let w = w.min(rail.w);
         let x = if i == Island::Status {
-            match m.zone(i) {
+            match st.zone(ctx.monitor, i) {
                 smooth_core::config::Zone::Right => rail.right() - w,
                 smooth_core::config::Zone::Left => rail.x,
                 _ => (ctx.w - w) * 0.5,
@@ -67,7 +67,7 @@ fn top_row(st: &State, ctx: Ctx, grown: Option<(Island, (f32, f32))>, out: &mut 
     if m.notch != Notch::Off && (active || m.notch == Notch::Always) {
         let w = if active { m.reserve(ctx.w) } else { (m.width as f32).min(m.reserve(ctx.w)) };
         if w > 0.0 {
-            out.push((Island::Pill, rect((ctx.w - w) * 0.5, 0.0, w, m.notch_height() + if active { 6.0 } else { 0.0 })));
+            out.push((Island::Pill, rect((ctx.w - w) * 0.5, 0.0, w, m.notch_height_for(st.thickness(ctx.monitor)) + if active { 6.0 } else { 0.0 })));
         }
     }
 }
@@ -79,7 +79,7 @@ fn place_row(st: &State, sh: &Shared, ctx: &mut Ctx, edge: Edge, grown: Option<(
     let b = &st.cfg.bar;
     let d = bar::Dock::new(b, *ctx);
     if edge == Edge::Bottom && b.vertical() {
-        let top = strip(st, Edge::Top) + GAP;
+        let top = strip(st, ctx.monitor, Edge::Top) + GAP;
         let desktop = b.order.contains(&Island::ShowDesktop);
         let end = ctx.h - d.margin - if desktop { bar::H + GAP } else { 0.0 };
         let x = |w| if b.dock_edge == DockEdge::Left { d.margin } else { ctx.w - d.margin - w };
@@ -186,11 +186,11 @@ pub fn growth(st: &State, ctx: Ctx) -> f32 {
 fn beside_dock(st: &State, ctx: Ctx, from: Rect, size: (f32, f32), gap: f32) -> Option<Rect> {
     let b = &st.cfg.bar;
     let left = b.dock_edge == DockEdge::Left;
-    let top = strip(st, Edge::Top) + GAP;
-    if !b.vertical() || from.cy() < top || (if left { from.cx() } else { ctx.w - from.cx() }) > strip(st, Edge::Bottom) {
+    let top = strip(st, ctx.monitor, Edge::Top) + GAP;
+    if !b.vertical() || from.cy() < top || (if left { from.cx() } else { ctx.w - from.cx() }) > strip(st, ctx.monitor, Edge::Bottom) {
         return None;
     }
-    let x = strip(st, Edge::Bottom) + gap + growth(st, ctx);
+    let x = strip(st, ctx.monitor, Edge::Bottom) + gap + growth(st, ctx);
     let w = size.0.min((ctx.w - x - MARGIN).max(1.0));
     let h = size.1.min((ctx.h - top - MARGIN).max(1.0));
     Some(rect(if left { x } else { ctx.w - x - w }, (from.cy() - h / 2.0).clamp(top, (ctx.h - h - MARGIN).max(top)), w, h))
@@ -206,9 +206,9 @@ fn beside_bar(st: &State, ctx: Ctx, from: Rect, size: (f32, f32), gap: f32) -> R
         return r;
     }
     let above = bottom_at(st, ctx, from.cy());
-    let inset = (MARGIN + bar::pill_height(st)).max(strip(st, st.cfg.bar.edge) - 4.0) + gap;
+    let inset = (MARGIN + bar::pill_height(st)).max(strip(st, ctx.monitor, st.cfg.bar.edge) - 4.0) + gap;
     let (top, bottom) = match (st.cfg.bar.dual_bar(), above) {
-        (true, _) => (if st.cfg.bar.menu_bar() { strip(st, Edge::Top) + gap } else { inset }, strip(st, Edge::Bottom) - 4.0 + gap),
+        (true, _) => (if st.cfg.bar.menu_bar() { strip(st, ctx.monitor, Edge::Top) + gap } else { inset }, strip(st, ctx.monitor, Edge::Bottom) - 4.0 + gap),
         (false, true) => (MARGIN, inset),
         (false, false) => (inset, MARGIN),
     };
@@ -227,7 +227,7 @@ pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect 
     }
     let edge = if bottom_at(st, ctx, from.cy()) { Edge::Bottom } else { Edge::Top };
     let gap = if !st.cfg.bar.vertical() && edge == st.cfg.bar.edge_for(Island::Apps) { gap + growth(st, ctx) } else { gap };
-    if st.cfg.bar.dual_bar() && (from.cy() <= strip(st, Edge::Top) || from.cy() >= ctx.h - strip(st, Edge::Bottom)) {
+    if st.cfg.bar.dual_bar() && (from.cy() <= strip(st, ctx.monitor, Edge::Top) || from.cy() >= ctx.h - strip(st, ctx.monitor, Edge::Bottom)) {
         return beside_bar(st, ctx, from, s, gap);
     }
     let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
@@ -241,8 +241,8 @@ pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
         return r;
     }
     let bottom = bottom_at(st, ctx, y);
-    if if bottom { y > ctx.h - strip(st, Edge::Bottom) } else { y < strip(st, Edge::Top) } {
-        return above(st, ctx, rect(x, if bottom { ctx.h - strip(st, Edge::Bottom) } else { strip(st, Edge::Top) }, 0.0, 0.0), s, 4.0);
+    if if bottom { y > ctx.h - strip(st, ctx.monitor, Edge::Bottom) } else { y < strip(st, ctx.monitor, Edge::Top) } {
+        return above(st, ctx, rect(x, if bottom { ctx.h - strip(st, ctx.monitor, Edge::Bottom) } else { strip(st, ctx.monitor, Edge::Top) }, 0.0, 0.0), s, 4.0);
     }
     let top = if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y };
     rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), top.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
@@ -261,6 +261,22 @@ mod tests {
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
+    }
+    #[test]
+    fn display_thickness_follows_name_after_reconnect() {
+        let (_, mut st) = screen(1920., 1080.);
+        st.cfg.bar.visual_preset = smooth_core::config::VisualPreset::LiquidGlass;
+        st.cfg.menu.notch = Notch::Off;
+        st.cfg.menu.thickness = 32;
+        st.cfg.menu.displays.entry("one".into()).or_default().thickness = Some(48);
+        st.displays = [(1, "one".into()), (2, "two".into())].into();
+        let shared = strip(&st, 1, Edge::Top);
+        st.cfg.menu.per_monitor = true;
+        assert_eq!(strip(&st, 1, Edge::Top), shared + 16.);
+        assert_eq!(strip(&st, 2, Edge::Top), shared);
+        st.displays = [(3, "one".into())].into();
+        assert_eq!(strip(&st, 3, Edge::Top), shared + 16.);
+        assert_eq!(strip(&st, 1, Edge::Top), shared);
     }
     #[test]
     fn menu_bar_reserves_the_expanded_notch_and_keeps_panels_clear() {
@@ -283,11 +299,11 @@ mod tests {
                         assert_eq!(notch.is_some(), *mode == Notch::Always || (*mode == Notch::ActiveOnly && active));
                         if let Some(r) = notch {
                             assert_eq!((r.cx(), r.y), (width / 2., 0.));
-                            assert!(r.bottom() <= strip(&st, Edge::Top));
+                            assert!(r.bottom() <= strip(&st, ctx.monitor, Edge::Top));
                             assert!(r.w <= st.cfg.menu.reserve(width));
                         }
                         let panel = popover(&st, ctx, rail, (450., 850.));
-                        assert!(panel.y > strip(&st, Edge::Top) && panel.bottom() <= ctx.h - STRIP);
+                        assert!(panel.y > strip(&st, ctx.monitor, Edge::Top) && panel.bottom() <= ctx.h - STRIP);
                         for owner in [Island::Status, Island::Pill] {
                             let row = islands(&st, &sh, &mut ctx, Some((owner, (560., 800.))));
                             let grown = row.iter().find(|p| p.0 == owner).unwrap().1;

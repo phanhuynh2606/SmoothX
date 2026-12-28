@@ -78,6 +78,8 @@ pub enum Menu {
 pub enum Page {
     General,
     Look,
+    Motion,
+    Displays,
     Bar,
     Home,
     Search,
@@ -89,7 +91,8 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 13] =
+        [Page::General, Page::Look, Page::Motion, Page::Displays, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -122,6 +125,7 @@ pub enum Field {
     Limits,
     Name,
     Font,
+    WidgetLabel(Island),
     Filter,
     /// The search in what was copied.
     Clips,
@@ -143,6 +147,10 @@ pub enum Slide {
     Curve,
     Blur,
     IconSize,
+    BounceHeight,
+    BounceSpeed,
+    MaxHops,
+    DisplayThickness(String),
     MagnifyScale,
     MagnifyRange,
     RevealDelay,
@@ -185,6 +193,7 @@ pub enum Act {
     StartPin(String, bool),
     Uninstall(String),
     HideApp(String),
+    TestBounce,
     RecycleBin,
     Monochrome(String),
     ChooseIcon(String),
@@ -469,12 +478,23 @@ pub struct State {
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
+    pub displays: BTreeMap<isize, String>,
+    pub drop_zone: Option<(isize, Island, smooth_core::config::Zone)>,
     pub claude_ready: bool,
     pub autostart: bool,
 }
 
 impl State {
     /// A local sample, never part of the configuration saved by the shell.
+    pub fn display(&self, monitor: isize) -> Option<&smooth_core::config::Display> {
+        self.displays.get(&monitor).filter(|_| self.cfg.menu.per_monitor).and_then(|name| self.cfg.menu.displays.get(name))
+    }
+    pub fn thickness(&self, monitor: isize) -> u8 {
+        self.display(monitor).and_then(|d| d.thickness).unwrap_or(self.cfg.menu.thickness)
+    }
+    pub fn zone(&self, monitor: isize, i: Island) -> smooth_core::config::Zone {
+        self.display(monitor).and_then(|d| d.zones.get(&i)).copied().unwrap_or_else(|| self.cfg.menu.zone(i))
+    }
     pub fn preview_bar(&self) -> Bar {
         let bar = &self.cfg.bar;
         Bar { visual_preset: self.preview.unwrap_or(bar.visual_preset), dual: bar.dual, radius: bar.radius, edge: bar.edge, ..Bar::default() }
@@ -561,6 +581,8 @@ impl State {
             switch: vec![],
             monitor: 0,
             main: 0,
+            displays: Default::default(),
+            drop_zone: None,
             claude_ready: false,
             autostart: false,
         }

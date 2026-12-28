@@ -4,7 +4,7 @@ use crate::icons::FACE;
 use crate::jobs::{self, Link, Loader, Msg, StatsAsk};
 use crate::overlay::{in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
 use crate::state::*;
-use crate::surface::{Place, Poke, LEAP};
+use crate::surface::{Place, Poke, SAMPLE};
 use crate::update::Answer;
 use crate::views::topic;
 use crate::win::{self, Call, Ev};
@@ -59,6 +59,7 @@ pub enum Tick {
     Reveal,
     /// Is the window on the pointer still wanted there?
     Haul,
+    WidgetDrag,
     /// Icons of what is being started hop again.
     Hop,
     Switcher,
@@ -119,6 +120,39 @@ struct Passing {
     before: isize,
     /// The windows that were open then.
     known: Vec<isize>,
+}
+
+/// Track actual HWNDs: a replacement window can leave the count unchanged.
+struct Launch {
+    ticket: u64,
+    windows: Vec<isize>,
+    pinned: bool,
+    left: u8,
+    due: Instant,
+}
+impl Launch {
+    fn new(ticket: u64, task: Option<&smooth_core::tasks::Task>, limit: u8, now: Instant) -> Self {
+        let windows = task.map(|t| t.windows.clone()).unwrap_or_default();
+        let left = if windows.is_empty() { limit } else { limit.min(2) };
+        Self { ticket, windows, pinned: task.is_some_and(|t| t.pinned), left, due: now }
+    }
+    fn waiting(&self, task: Option<&smooth_core::tasks::Task>) -> bool {
+        task.is_some_and(|t| (!self.pinned || t.pinned) && t.windows.len() == self.windows.len() && t.windows.iter().all(|w| self.windows.contains(w)))
+    }
+    fn advance(&mut self, now: Instant, cycle: Duration, visible: bool, waiting: bool) -> Option<Poke> {
+        if !visible || !waiting || cycle.is_zero() {
+            return Some(Poke::Settle);
+        }
+        if now < self.due {
+            return None;
+        }
+        if self.left == 0 {
+            return Some(Poke::Settle);
+        }
+        self.left -= 1;
+        self.due = now + cycle;
+        Some(Poke::Launch(cycle))
+    }
 }
 
 pub struct Services {
@@ -213,8 +247,8 @@ pub struct App {
     /// How many times in a row the screens could not be set up.
     failed: u32,
     pub tray_click: Option<(usize, Instant)>,
-    /// Apps being started, how many windows each had before, and how many hops are left.
-    starting: Vec<(String, usize, u32)>,
+    starting: HashMap<String, Launch>,
+    ticket: u64,
     pub switch_all: Vec<isize>,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
@@ -246,6 +280,27 @@ pub fn file(name: &str) -> PathBuf {
 
 fn power_source_changed(before: Option<power::Battery>, after: Option<power::Battery>) -> bool {
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
+}
+
+fn bounce_changed(was: &Config, now: &Config) -> bool {
+    let key = |c: &Config| (c.profiles.active, c.launch_bounce(), c.bar.bounce_height, c.bar.bounce_speed, c.bar.max_hops, c.bar.attention);
+    key(was) != key(now)
+}
+
+fn select_monitors(mut all: Vec<util::Monitor>, every: bool, mask: u32) -> Vec<util::Monitor> {
+    all.sort_by_key(|m| !m.primary);
+    if mask == 0 {
+        if !every {
+            all.truncate(1);
+        }
+        return all;
+    }
+    let fallback = all.first().cloned();
+    let mut chosen: Vec<_> = all.into_iter().enumerate().filter(|(n, _)| mask.checked_shr(*n as u32).unwrap_or(0) & 1 != 0).map(|(_, m)| m).collect();
+    if chosen.is_empty() {
+        chosen.extend(fallback);
+    }
+    chosen
 }
 
 impl App {
@@ -322,7 +377,8 @@ impl App {
             said: (String::new(), Instant::now()),
             failed: 0,
             tray_click: None,
-            starting: vec![],
+            starting: HashMap::new(),
+            ticket: 0,
             switch_all: vec![],
             pasting: None,
             flight: None,
@@ -486,6 +542,9 @@ impl App {
                 self.to.loader.load(k, window);
             }
         }
+        if !self.starting.is_empty() {
+            self.hop();
+        }
         self.check_focus();
         self.demand();
         crate::uia::publish(self);
@@ -624,6 +683,7 @@ impl App {
                 }
             }
             Tick::Haul => self.haul(),
+            Tick::WidgetDrag => self.widget_escape(false),
             Tick::Look => {
                 self.look_around();
                 self.after(Tick::Look, 2000);
@@ -859,7 +919,7 @@ impl App {
             if self.st.cfg.bar.attention && h != self.st.active && self.st.attention.insert(h) {
                 self.dirty |= topic::APPS;
                 if let Some(id) = self.st.owner.get(&h).cloned() {
-                    self.poke(&id, Poke::Hop(LEAP));
+                    self.poke(&id, Poke::Attention);
                 }
             }
             return;
@@ -896,46 +956,68 @@ impl App {
         }
         still
     }
-    /// Let the icon of an app feel something, wherever it can be seen.
-    pub fn poke(&mut self, id: &str, p: Poke) {
-        for s in self.screens.iter_mut().filter(|s| s.side.shows(Island::Apps)) {
-            let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, id, p));
+    fn icon_slot(id: &str) -> Slot {
+        if id == SAMPLE {
+            Slot::Sheet
+        } else {
+            Slot::Bar(Island::Apps)
         }
     }
-    /// The icon hops until the app has a new window, or it takes too long.
-    pub fn starts(&mut self, id: &str) {
-        if self.motion.launch_hop(self.st.cfg.launch_bounce()).is_zero() {
-            self.poke(id, Poke::Up);
-            return;
+    pub fn poke(&mut self, id: &str, p: Poke) -> bool {
+        if matches!(p, Poke::Focus | Poke::Dip | Poke::Attention) {
+            self.stop_hop(id);
         }
-        let had = self.open_windows(id);
-        self.starting.retain(|s| s.0 != id);
-        // An app that is open already may only come to the front.
-        self.starting.push((id.into(), had, if had > 0 { 2 } else { 8 }));
-        self.later(Tick::Hop, 0);
+        let mut ok = true;
+        for s in &mut self.screens {
+            if id == SAMPLE || s.side.shows(Island::Apps) || p == Poke::Settle {
+                let result = s.with(&self.st, self.motion, Self::icon_slot(id), |cx, s| s.page.poke(cx, id, p));
+                ok &= !matches!(result, Some(Err(_)));
+            }
+        }
+        ok
     }
-    fn open_windows(&self, id: &str) -> usize {
-        self.st.tasks.iter().find(|t| t.id == id).map_or(0, |t| t.windows.len())
+    pub fn starts(&mut self, id: &str) -> u64 {
+        self.ticket = self.ticket.wrapping_add(1);
+        let task = self.st.tasks.iter().find(|t| t.id == id);
+        let launch = Launch::new(self.ticket, task, self.st.cfg.bar.max_hops, Instant::now());
+        self.starting.insert(id.into(), launch);
+        self.hop();
+        self.ticket
+    }
+    fn schedule_hop(&mut self) {
+        self.cancel(Tick::Hop);
+        if let Some(due) = self.starting.values().map(|l| l.due).min() {
+            self.at(Tick::Hop, due);
+        }
+    }
+    pub fn stop_hop(&mut self, id: &str) {
+        if self.starting.remove(id).is_some() {
+            self.poke(id, Poke::Settle);
+            self.schedule_hop();
+        }
+    }
+    fn stop_hops(&mut self) {
+        for id in std::mem::take(&mut self.starting).keys() {
+            self.poke(id, Poke::Settle);
+        }
+        self.cancel(Tick::Hop);
     }
     fn hop(&mut self) {
-        let time = self.motion.launch_hop(self.st.cfg.launch_bounce());
-        if time.is_zero() {
-            self.starting.clear();
-            return;
-        }
+        let now = Instant::now();
+        let cycle = self.motion.launch_hop(self.st.cfg.launch_bounce()).div_f32(self.st.cfg.bar.bounce_speed);
         let mut list = std::mem::take(&mut self.starting);
-        list.retain_mut(|(id, had, left)| {
-            let on = *left > 0 && self.open_windows(id) <= *had;
-            if on {
-                *left -= 1;
-                self.poke(id, Poke::Launch(time));
+        list.retain(|id, l| {
+            let visible = self.screens.iter().any(|s| (id == SAMPLE || s.side.shows(Island::Apps)) && s.surface(Self::icon_slot(id)).is_some_and(|f| f.page.has_icon(id)));
+            let waiting = id == SAMPLE || l.waiting(self.st.tasks.iter().find(|t| t.id == *id));
+            let Some(p) = l.advance(now, cycle, visible, waiting) else { return true };
+            if p != Poke::Settle && self.poke(id, p) {
+                return true;
             }
-            on
+            self.poke(id, Poke::Settle);
+            false
         });
         self.starting = list;
-        if !self.starting.is_empty() {
-            self.after(Tick::Hop, time.as_millis() as u64 + 40);
-        }
+        self.schedule_hop();
     }
     /// Another window came to the front.
     fn activated(&mut self) {
@@ -955,6 +1037,11 @@ impl App {
     pub fn message(&mut self, m: Msg) {
         let st = &mut self.st;
         match m {
+            Msg::LaunchFailed(id, ticket) => {
+                if self.starting.get(&id).is_some_and(|l| l.ticket == ticket) {
+                    self.stop_hop(&id);
+                }
+            }
             Msg::Key(k) => self.key(k),
             Msg::Players(players) => {
                 st.players = players;
@@ -1255,6 +1342,10 @@ impl App {
         };
         let accent = accent.unwrap_or(self.st.accent);
         self.motion = Motion {
+            instant_panels: !cfg.bar.animate_panels,
+            instant_content: !cfg.bar.animate_content,
+            instant_notch: !cfg.bar.animate_notch,
+            no_press: !cfg.bar.press_feedback,
             style: if cfg.look.style == MotionStyle::Calm { Style::Calm } else { Style::Springy },
             speed: match cfg.look.speed {
                 MotionSpeed::Relaxed => Speed::Relaxed,
@@ -1264,6 +1355,9 @@ impl App {
             reduced: !sys.animations,
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        if self.motion.reduced {
+            self.stop_hops();
+        }
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
@@ -1295,16 +1389,18 @@ impl App {
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
-        let all = util::monitors();
-        match self.run.screens {
-            0 if self.st.cfg.bar.all_screens => all,
-            0 => all.into_iter().take(1).collect(),
-            bits => all.into_iter().enumerate().filter(|(n, _)| bits >> n & 1 == 1).map(|m| m.1).collect(),
-        }
+        select_monitors(util::monitors(), self.st.cfg.bar.all_screens, self.run.screens)
     }
     fn build(&mut self) -> Result<()> {
+        self.stop_hops();
+        let monitors = self.monitors();
+        if monitors.is_empty() {
+            self.after(Tick::Display, 500);
+            return Ok(());
+        }
         self.screens.clear();
-        for m in self.monitors() {
+        self.st.displays = monitors.iter().map(|m| (m.id, m.name.clone())).collect();
+        for m in monitors {
             self.screens.push(Overlay::new(&self.gfx, &self.st, &m)?);
         }
         for s in &self.screens {
@@ -1324,7 +1420,7 @@ impl App {
             let now = self.monitors();
             now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
         };
-        if same {
+        if same && !self.screens.is_empty() {
             if self.gfx.recover() {
                 for s in &mut self.screens {
                     s.recover_thumbs();
@@ -1340,9 +1436,18 @@ impl App {
             }
             return;
         }
+        let settings = self.shown.panel.as_ref().filter(|p| matches!(p.what, What::Settings(_))).cloned();
         self.start_over();
+        if let Some(p) = settings {
+            self.open(p.what, Some(p.monitor), None);
+        }
     }
     pub fn start_over(&mut self) {
+        self.st.drop_zone = None;
+        self.cancel(Tick::WidgetDrag);
+        self.pending_edge = None;
+        self.revealed = None;
+        self.cancel(Tick::Reveal);
         (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
@@ -1504,6 +1609,9 @@ impl App {
         }
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        if !self.starting.is_empty() {
+            self.hop();
+        }
         if self.unsaved.config {
             self.after(Tick::Save, 400);
         }
@@ -1669,7 +1777,7 @@ impl App {
         b.edges().iter().copied().find(|e| !s.side.shows(if b.dock(*e) { Island::Apps } else { Island::Status }) && self.at_edge(s, *e))
     }
     fn near(&self, s: &Overlay, e: Edge) -> bool {
-        self.depth(s, e).is_some_and(|d| (d as f32) < (crate::layout::strip(&self.st, e) + 22.0) * s.scale)
+        self.depth(s, e).is_some_and(|d| (d as f32) < (crate::layout::strip(&self.st, s.m.id, e) + 22.0) * s.scale)
     }
 
     fn power(&mut self) -> bool {
@@ -1840,6 +1948,10 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
+                for &i in &c.bar.order {
+                    let label = c.menu.widgets.get(&i).map_or("", |style| style.label.as_str());
+                    self.st.drafts.insert(Field::WidgetLabel(i), TextBox::new(label));
+                }
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
@@ -2254,7 +2366,11 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
-        if was.look != now.look || was.general.language != now.general.language {
+        let transitions = |c: &Config| (c.bar.animate_panels, c.bar.animate_content, c.bar.animate_notch, c.bar.press_feedback);
+        if bounce_changed(&was, &now) {
+            self.stop_hops();
+        }
+        if was.look != now.look || was.general.language != now.general.language || transitions(&was) != transitions(&now) {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
             }
@@ -2331,6 +2447,8 @@ impl App {
         }
         if was.bar.icon_size != now.bar.icon_size
             || was.menu.thickness != now.menu.thickness
+            || was.menu.per_monitor != now.menu.per_monitor
+            || was.menu.displays != now.menu.displays
             || was.menu.height != now.menu.height
             || was.menu.notch != now.menu.notch
             || was.bar.visual_preset != now.bar.visual_preset
@@ -2434,6 +2552,73 @@ fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BAND
 mod tests {
     use super::*;
 
+    #[test]
+    fn launch_stops_on_window_replacement_close_unpin_drag_and_reduction() {
+        use smooth_core::tasks::Task;
+        let now = Instant::now();
+        let cycle = Motion::default().launch_hop(true);
+        let mut t = Task { pinned: true, ..Default::default() };
+        let mut fresh = Launch::new(1, Some(&t), 8, now);
+        assert_eq!(fresh.advance(now, cycle, true, true), Some(Poke::Launch(cycle)));
+        assert_eq!(fresh.advance(now, cycle, true, true), None);
+        assert!(!fresh.waiting(None));
+        t.pinned = false;
+        assert!(!fresh.waiting(Some(&t)));
+        t.pinned = true;
+        t.windows.push(1);
+        assert!(!fresh.waiting(Some(&t)));
+        let mut second = Launch::new(2, Some(&t), 8, now);
+        assert_eq!(second.left, 2);
+        t.windows[0] = 2;
+        assert!(!second.waiting(Some(&t)));
+        t.windows.clear();
+        assert!(!second.waiting(Some(&t)));
+        for (d, visible, waiting) in [(cycle, true, false), (cycle, false, true), (Duration::ZERO, true, true)] {
+            assert_eq!(second.advance(now, d, visible, waiting), Some(Poke::Settle));
+        }
+        let old = Config::default();
+        let mut cfg = old.clone();
+        cfg.bar.launch_bounce = Some(false);
+        assert!(bounce_changed(&old, &cfg));
+        cfg = old.clone();
+        cfg.switch_profile(smooth_core::profiles::Profile::Developer);
+        assert!(bounce_changed(&old, &cfg));
+    }
+    #[test]
+    fn repeated_launch_and_stale_failure_do_not_interrupt_another_app() {
+        let now = Instant::now();
+        let d = Duration::from_millis(520);
+        let mut jobs = HashMap::new();
+        for (id, ticket) in [("a", 1), ("b", 2), ("a", 3)] {
+            let mut job = Launch::new(ticket, None, 2, now);
+            assert_eq!(job.advance(now, d, true, true), Some(Poke::Launch(d)));
+            jobs.insert(id, job);
+        }
+        assert_eq!(jobs.len(), 2);
+        for ticket in [1, 3] {
+            if jobs.get("a").is_some_and(|l| l.ticket == ticket) {
+                jobs.remove("a");
+            }
+            assert_eq!(jobs.contains_key("a"), ticket == 1);
+        }
+        let b = jobs.get_mut("b").unwrap();
+        assert_eq!(b.advance(now, d, true, true), None);
+        assert_eq!(b.advance(now + d, d, true, true), Some(Poke::Launch(d)));
+        assert_eq!(b.advance(now + 2 * d, d, true, true), Some(Poke::Settle));
+    }
+    #[test]
+    fn settings_still_have_a_monitor_after_dpi_primary_and_hotplug_changes() {
+        let monitor = |id, primary, scale| util::Monitor { id, name: format!("DISPLAY{id}"), primary, scale, x: 0, y: 0, w: 1920, h: 1080 };
+        let one = monitor(1, true, 1.0);
+        let two = monitor(2, false, 1.25);
+        let all = select_monitors(vec![two.clone(), one.clone()], true, 0);
+        assert_eq!(all, [one, two.clone()]);
+        let primary = monitor(2, true, 2.0);
+        assert_ne!(primary, two);
+        assert_eq!(select_monitors(vec![monitor(1, false, 1.0), primary.clone()], false, 0), std::slice::from_ref(&primary));
+        assert_eq!(select_monitors(vec![primary.clone()], true, 2), [primary]);
+        assert!(select_monitors(vec![], false, 1).is_empty());
+    }
     #[test]
     fn step_aside_survives_native_start_menu_until_focus_leaves() {
         // Enter game mode when a fullscreen game covers a screen.

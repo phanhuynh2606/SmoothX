@@ -8,7 +8,7 @@ use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
-use smooth_core::config::{Edge, Island};
+use smooth_core::config::{DockEdge, Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
@@ -225,14 +225,21 @@ struct Live {
 pub enum Poke {
     Down,
     Up,
-    /// So many units high.
-    Hop(f32),
+    Settle,
+    Focus,
+    Attention,
     Launch(Duration),
     Dip,
 }
-/// How far a hop goes when something opens, and when it only comes to the front.
-pub const LEAP: f32 = 15.0;
-pub const STEP: f32 = 6.0;
+pub const SAMPLE: &str = "bounce:sample";
+
+fn direction(b: &smooth_core::config::Bar) -> (bool, f32) {
+    match b.dock_edge {
+        DockEdge::Left => (true, 1.0),
+        DockEdge::Right => (true, -1.0),
+        DockEdge::Bottom => (false, if b.edge_for(Island::Apps) == Edge::Bottom { -1.0 } else { 1.0 }),
+    }
+}
 
 /// One content of the glass. Another panel is a new page fading in; another list under the
 /// same chrome keeps this page and cross-fades only the list.
@@ -496,8 +503,16 @@ impl Page {
                     }
                     if fresh {
                         // It stands on the edge of the screen; the mark turns around its middle.
-                        let ground = if s.draw == Drawn::Mark { r.h / 2.0 } else { self.ground(cx, r.h) };
-                        l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
+                        let (horizontal, sign) = direction(&cx.st.cfg.bar);
+                        let edge = if sign > 0.0 { 0.0 } else { 1.0 };
+                        let (x, y) = if s.draw == Drawn::Mark && s.key != SAMPLE {
+                            (0.5, 0.5)
+                        } else if horizontal {
+                            (edge, 0.5)
+                        } else {
+                            (0.5, edge)
+                        };
+                        l.visual.SetCenterPoint(Vector3 { X: r.w * x, Y: r.h * y, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
                         let b = &cx.st.cfg.bar;
@@ -558,20 +573,26 @@ impl Page {
             0.0
         }
     }
-    /// Let a picture feel what happened to it.
+    pub fn has_icon(&self, key: &str) -> bool {
+        self.sprites.contains_key(key) && self.held.as_deref() != Some(key)
+    }
     pub fn poke(&self, cx: &Cx, key: &str, p: Poke) -> Result<()> {
         let Some((_, l)) = self.sprites.get(key).and_then(|l| l.pic.as_ref()) else { return Ok(()) };
-        let up = if cx.st.cfg.bar.edge_for(Island::Apps) == Edge::Bottom { cx.scale } else { -cx.scale };
         let v: Visual = l.visual.cast()?;
+        let b = &cx.st.cfg.bar;
+        let (horizontal, sign) = direction(b);
+        let hop = |height: f32, time: Duration| play::hop(&v, horizontal, height * sign * cx.scale, time);
         match p {
-            _ if cx.motion.reduced => Ok(()),
-            Poke::Launch(time) => play::hop(&v, LEAP * up, time),
+            Poke::Settle => play::settle(&v),
+            _ if cx.motion.reduced => play::settle(&v),
+            Poke::Launch(time) => hop(b.bounce_height as f32, time),
+            Poke::Attention if b.attention => hop(10.0, cx.motion.hop().mul_f32(0.8)),
+            Poke::Attention => Ok(()),
+            _ if cx.motion.no_press => Ok(()),
+            Poke::Focus => hop(6.0, cx.motion.hop().mul_f32(0.60)),
+            Poke::Dip => hop(-3.0, cx.motion.hop().mul_f32(0.43)),
             Poke::Down => scale(&v, None, 0.8, cx.motion.feedback(), Duration::ZERO),
             Poke::Up => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
-            Poke::Hop(_) if cx.motion.hop().is_zero() => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
-            // A smaller hop takes less time.
-            Poke::Hop(high) => play::hop(&v, high * up, cx.motion.hop().mul_f32((high / LEAP).sqrt().min(1.0))),
-            Poke::Dip => play::dip(&v, 7.0 * up, cx.motion.bounce()),
         }
     }
     /// The pictures come out one after another, starting at the pointer. `x` is where that is on the page.
@@ -600,6 +621,9 @@ impl Page {
 
     /// A place gives way under the finger and lights up from there; `None` when it is let go.
     pub fn press(&mut self, cx: &Cx, p: Place, at: Option<(f32, f32)>) -> Result<()> {
+        if cx.motion.no_press || cx.motion.reduced {
+            return Ok(());
+        }
         let k = cx.scale;
         let frame = match p {
             Place::Chrome(_) => self.hover.as_ref(),
@@ -862,9 +886,13 @@ impl Surface {
                 let (ax, ay) = self.glass.anchor();
                 for v in [&next.root, &next.above] {
                     fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
+                    let pill = matches!(what, What::Island(Island::Pill));
+                    if pill && cx.motion.instant_notch {
+                        continue;
+                    }
                     // It opens up together with the glass.
                     v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
-                    let activity = !other && matches!(what, What::Island(Island::Pill)) && cx.motion.style != smooth_motion::Style::Calm;
+                    let activity = !other && pill && cx.motion.style != smooth_motion::Style::Calm;
                     let (start, duration) = if activity { (0.88, into * 2) } else { (0.95, into * 3) };
                     zoom(v, Some(start), 1.0, duration)?;
                 }
@@ -913,6 +941,18 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn launch_moves_along_the_inward_normal() {
+        for (edge, axis) in [(DockEdge::Bottom, (false, -1.0)), (DockEdge::Left, (true, 1.0)), (DockEdge::Right, (true, -1.0))] {
+            for magnify in [true, false] {
+                for launch in [true, false] {
+                    let b = smooth_core::config::Bar { dock_edge: edge, magnify, launch_bounce: Some(launch), ..Default::default() };
+                    assert_eq!(direction(&b), axis);
+                    assert_eq!(Motion::default().launch_hop(b.launch_bounce.unwrap()).is_zero(), !launch);
+                }
+            }
+        }
+    }
     #[test]
     fn strips_meet_without_sharing_a_pixel() {
         for screen in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {

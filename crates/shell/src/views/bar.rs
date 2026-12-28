@@ -541,6 +541,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.pic = Some(t.id.clone());
             let reverse = b.dock_edge == DockEdge::Left;
             let icon = orient(r.center(icon, icon).offset(0.0, if reverse { 1.0 } else { -1.0 }));
+            // The contact shadow belongs to the glass, never to the moving picture.
+            ui.p.fill(icon.offset(0.0, 1.5).inset(2.0, 1.0), icon.w * 0.27, Color::BLACK.alpha(0.11));
             let draw = match ui.st.app_icon(&t.id) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),

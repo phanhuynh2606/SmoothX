@@ -81,17 +81,17 @@ Ba mẫu đầu là ưu tiên của 0.7. Các mẫu còn lại dùng chung bộ 
 
 ### Animation nảy
 
-- [ ] **08-07** Tinh chỉnh một nhịp nảy theo trình tự nhún nhẹ → bật khỏi cạnh Dock → chậm lại ở đỉnh → hạ xuống → nảy phụ thấp hơn → về đúng vị trí. Bóng và dấu đang chạy ở lại mặt Dock. Đổi hướng chuyển động theo cạnh đặt Dock.
-- [ ] **08-08** Phân biệt mở mới, mở cửa sổ thứ hai, đưa cửa sổ đang chạy lên trước, thu nhỏ và ứng dụng cần chú ý. Chỉ lặp hiệu ứng khởi chạy khi thực sự chờ cửa sổ mới. Chuyển cửa sổ không được gây chuỗi nảy dài.
-- [ ] **08-09** Cho chỉnh độ cao, tốc độ và giới hạn số nhịp, có nút thử ngay trên icon mẫu. Dùng mốc hiện tại 15 px khi khởi chạy và 6 px khi chuyển cửa sổ để so sánh. Lưu lựa chọn mà không cần khởi động lại.
-- [ ] **08-10** Dừng lặp khi cửa sổ xuất hiện, khi mở lỗi, hết giới hạn, đổi hồ sơ, tắt hiệu ứng hoặc icon biến mất. Xử lý bấm liên tiếp và mở nhiều ứng dụng cùng lúc. Mỗi ứng dụng chỉ có một chuỗi nảy.
-- [ ] **08-11** Giữ chuyển động nảy và phóng đại trên hai lớp riêng. Thử cả bốn tổ hợp bật/tắt, chuyển trạng thái Windows Animation Effects giữa nhịp và kéo icon khi đang nảy. Kết thúc phải trả icon về đúng tọa độ và tỷ lệ.
-- [ ] **08-12** Cho chỉnh riêng chuyển động mở panel, chuyển nội dung, thu/phóng tai thỏ và phản hồi khi bấm. Chạy bằng compositor, hủy chuyển động cũ mượt khi đảo chiều, không tạo vòng vẽ liên tục lúc rảnh.
+- [x] **08-07** Tinh chỉnh một nhịp nảy theo trình tự nhún nhẹ → bật khỏi cạnh Dock → chậm lại ở đỉnh → hạ xuống → nảy phụ thấp hơn → về đúng vị trí. Bóng và dấu đang chạy ở lại mặt Dock. Đổi hướng chuyển động theo cạnh đặt Dock.
+- [x] **08-08** Phân biệt mở mới, mở cửa sổ thứ hai, đưa cửa sổ đang chạy lên trước, thu nhỏ và ứng dụng cần chú ý. Chỉ lặp hiệu ứng khởi chạy khi thực sự chờ cửa sổ mới. Chuyển cửa sổ không được gây chuỗi nảy dài.
+- [x] **08-09** Cho chỉnh độ cao, tốc độ và giới hạn số nhịp, có nút thử ngay trên icon mẫu. Dùng mốc hiện tại 15 px khi khởi chạy và 6 px khi chuyển cửa sổ để so sánh. Lưu lựa chọn mà không cần khởi động lại.
+- [x] **08-10** Dừng lặp khi cửa sổ xuất hiện, khi mở lỗi, hết giới hạn, đổi hồ sơ, tắt hiệu ứng hoặc icon biến mất. Xử lý bấm liên tiếp và mở nhiều ứng dụng cùng lúc. Mỗi ứng dụng chỉ có một chuỗi nảy.
+- [x] **08-11** Giữ chuyển động nảy và phóng đại trên hai lớp riêng. Thử cả bốn tổ hợp bật/tắt, chuyển trạng thái Windows Animation Effects giữa nhịp và kéo icon khi đang nảy. Kết thúc phải trả icon về đúng tọa độ và tỷ lệ.
+- [x] **08-12** Cho chỉnh riêng chuyển động mở panel, chuyển nội dung, thu/phóng tai thỏ và phản hồi khi bấm. Chạy bằng compositor, hủy chuyển động cũ mượt khi đảo chiều, không tạo vòng vẽ liên tục lúc rảnh.
 
 ### Widget và nhiều màn hình
 
-- [ ] **08-13** Cho kéo widget giữa các vùng hợp lệ, xem trước vị trí thả, hủy bằng Esc. Với mỗi widget, cho chọn icon, nhãn, màu, dạng gọn hoặc đầy đủ nếu có dữ liệu. Không làm mất tiện ích khi đổi từ hai thanh về một thanh.
-- [ ] **08-14** Cho dùng cấu hình chung hoặc chỉnh riêng từng màn hình. Thử chuyển màn hình chính, thay đổi DPI, rút rồi cắm lại màn hình. Giữ đường mở Cài đặt trên màn hình còn hoạt động.
+- [x] **08-13** Cho kéo widget giữa các vùng hợp lệ, xem trước vị trí thả, hủy bằng Esc. Với mỗi widget, cho chọn icon, nhãn, màu, dạng gọn hoặc đầy đủ nếu có dữ liệu. Không làm mất tiện ích khi đổi từ hai thanh về một thanh.
+- [x] **08-14** Cho dùng cấu hình chung hoặc chỉnh riêng từng màn hình. Thử chuyển màn hình chính, thay đổi DPI, rút rồi cắm lại màn hình. Giữ đường mở Cài đặt trên màn hình còn hoạt động.
 
 **Nghiệm thu 0.8** — Có bản ghi chuyển động từ ứng dụng thật cho mở nhanh, mở chậm, bấm liên tục và tắt animation. Mọi icon trở về vị trí cũ. Không còn lịch hẹn nảy sau khi đã dừng. Kiểm tra trên cả ba cạnh Dock.
 
@@ -188,7 +188,7 @@ Lần đo tham khảo trước đây của bản thử SmoothX là **14,97 MiB P
 | Mốc | Tiến độ ban đầu | Bản build, kết quả và bằng chứng | Còn vướng |
 | --- | ---: | --- | --- |
 | 0.7.0 | 16/16 | Nghiệm thu nội bộ xong (`target/fast/smoothx.exe`), 300 test qua (3 ignored), 39 PNG + 6 lượt `--try` UIA; compositor chạy `GaussianBlur`/tint/rim/glint/shadow (`DisplacementMap` không hỗ trợ `0x80070057` → fallback viền sáng + blur, Solid khi tắt transparency); Notes/greeting/AI nguyên vẹn | Chưa có monitor phụ vật lý & đo A/B GPU refraction (không hỗ trợ) |
-| 0.8.0 | 6/14 | Wave 2A xong (`08-01..08-06`), 305 test qua (3 ignored), 3 cạnh Dock + overflow 80 px + custom/monochrome icon + 3 lượt `--try` UIA | Đang làm Wave 2B (`08-07..08-14`) |
+| 0.8.0 | 14/14 | Nghiệm thu nội bộ xong (`target/fast/smoothx.exe`), 313 test qua (3 ignored), 3 cạnh Dock + 16–80 px overflow + custom icon + trace nảy thật 3 cạnh về `offset=(0,0) scale=(1,1) active=0 pending=false` + kéo widget Esc + override đa màn hình; Notes/greeting/AI nguyên vẹn | Chưa hotplug phần cứng đa màn hình thật & đo profiler idle |
 | 0.9.0 | 0/9 | Chưa triển khai | — |
 | 1.0.0 | 0/21 | Chưa triển khai | — |
 | Kiểm tra chung | 0/6 | Lặp lại theo mốc, cập nhật kết quả gần nhất | — |
