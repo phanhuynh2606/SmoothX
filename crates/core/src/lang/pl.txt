@@ -588,3 +588,7 @@ Edit note = Edytuj notatkę
 Save = Zapisz
 Delete this note? = Usunąć tę notatkę?
 Note too long = Notatka jest za długa
+Preview = Podgląd
+Apply = Zastosuj
+Custom = Własny
+Bounce on app launch = Podskok przy uruchamianiu aplikacji

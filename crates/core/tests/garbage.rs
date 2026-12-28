@@ -112,6 +112,49 @@ fn plan_limits() {
 }
 
 #[test]
+fn legacy_layout_and_invalid_appearance_fields_are_independent() {
+    use config::{Config, MotionStyle, VisualPreset};
+    let legacy = r##"
+[general]
+language = "vi"
+welcomed = true
+[look]
+style = "calm"
+accent = "#BE4075"
+[alerts]
+agents = "off"
+[ai]
+t3 = false
+claude = false
+codex = false
+[bar]
+order = ["notes", "status", "pill", "apps"]
+hide_idle_pill = true
+magnify = false
+dual = false
+radius = 9.0
+"##;
+    let mut old = Config::parse(legacy);
+    assert_eq!(old.bar.visual_preset, VisualPreset::SmoothX);
+    assert!(!old.bar.dual_bar() && !old.launch_bounce());
+    assert_eq!(old.bar.corner_radius(), 9.0);
+    assert!(old.bar.hide_idle_pill && !old.ai.has_sources());
+    for bad in ["visual_preset = 7", "visual_preset = 'future'", "launch_bounce = 'yes'", "launch_bounce = 1"] {
+        assert_eq!(Config::parse(&format!("{legacy}{bad}")), old);
+    }
+    let c = Config::parse(&format!("{legacy}visual_preset = 'liquid-glass'\nlaunch_bounce = 'bad'\nicon_size = 999.0"));
+    assert!(c.bar.dual_bar() && !c.launch_bounce());
+    assert_eq!(c.bar.icon_size, config::Bar::ICON_SIZE_MAX);
+    let c = Config::parse(&format!("{legacy}visual_preset = false\nlaunch_bounce = true"));
+    assert!(c.launch_bounce() && !c.bar.magnify);
+    old.look.style = MotionStyle::Springy;
+    assert!(old.launch_bounce());
+    old.bar.launch_bounce = Some(false);
+    old.bar.magnify = true;
+    assert!(!old.launch_bounce());
+}
+
+#[test]
 fn typed_text() {
     let today = Date::new(2026, 12, 24);
     feed(&["Dentist at 3 pm tomorrow", "Dentysta jutro o 15:30", "Obiad w czwartek 12.00", "1h 30m"], |t| {

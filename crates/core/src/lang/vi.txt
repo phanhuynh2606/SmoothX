@@ -592,3 +592,7 @@ Edit note = Sửa ghi chú
 Save = Lưu
 Delete this note? = Xóa ghi chú này?
 Note too long = Ghi chú quá dài
+Preview = Xem trước
+Apply = Áp dụng
+Custom = Tùy chỉnh
+Bounce on app launch = Nảy khi mở ứng dụng

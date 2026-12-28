@@ -229,6 +229,7 @@ pub enum Poke {
     Up,
     /// So many units high.
     Hop(f32),
+    Launch(Duration),
     Dip,
 }
 /// How far a hop goes when something opens, and when it only comes to the front.
@@ -557,6 +558,7 @@ impl Page {
         let v: Visual = l.visual.cast()?;
         match p {
             _ if cx.motion.reduced => Ok(()),
+            Poke::Launch(time) => play::hop(&v, LEAP * up, time),
             Poke::Down => scale(&v, None, 0.8, cx.motion.feedback(), Duration::ZERO),
             Poke::Up => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
             Poke::Hop(_) if cx.motion.hop().is_zero() => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),

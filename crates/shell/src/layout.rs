@@ -87,7 +87,7 @@ fn place_row(st: &State, sh: &Shared, ctx: &mut Ctx, edge: Edge, grown: Option<(
     let place = |p: Placed<Island>| {
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
         let h = match grown {
-            Some((i, s)) if i == p.kind && st.cfg.bar.dual => s.1.min((ctx.h - STRIP - 2.0 * MARGIN).max(1.0)),
+            Some((i, s)) if i == p.kind && st.cfg.bar.dual_bar() => s.1.min((ctx.h - STRIP - 2.0 * MARGIN).max(1.0)),
             Some((i, s)) if i == p.kind => s.1,
             _ if p.kind == Island::Pill => bar::pill_height(st),
             _ => bar::H,
@@ -100,7 +100,7 @@ fn place_row(st: &State, sh: &Shared, ctx: &mut Ctx, edge: Edge, grown: Option<(
 
 /// A click or a button in a dual bar belongs to the nearer edge.
 pub fn bottom_at(st: &State, ctx: Ctx, y: f32) -> bool {
-    if st.cfg.bar.dual {
+    if st.cfg.bar.dual_bar() {
         y >= ctx.h / 2.0
     } else {
         st.cfg.bar.edge == Edge::Bottom
@@ -115,7 +115,7 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
 fn beside_bar(st: &State, ctx: Ctx, from: Rect, size: (f32, f32), gap: f32) -> Rect {
     let above = bottom_at(st, ctx, from.cy());
     let inset = MARGIN + bar::pill_height(st) + gap;
-    let (top, bottom) = match (st.cfg.bar.dual, above) {
+    let (top, bottom) = match (st.cfg.bar.dual_bar(), above) {
         (true, _) => (inset, MARGIN + bar::PILL_H + gap),
         (false, true) => (MARGIN, inset),
         (false, false) => (inset, MARGIN),
@@ -129,7 +129,7 @@ fn beside_bar(st: &State, ctx: Ctx, from: Rect, size: (f32, f32), gap: f32) -> R
 
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
-    if st.cfg.bar.dual && (from.cy() <= STRIP || from.cy() >= ctx.h - STRIP) {
+    if st.cfg.bar.dual_bar() && (from.cy() <= STRIP || from.cy() >= ctx.h - STRIP) {
         return beside_bar(st, ctx, from, s, gap);
     }
     let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));

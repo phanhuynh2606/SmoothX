@@ -26,6 +26,7 @@ pub struct Profiles {
     saved: BTreeMap<Profile, Desktop>,
 }
 
+// Only profile overrides belong here. Visual preset, launch bounce and privacy stay shared.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Desktop {
     look: Look,
@@ -134,6 +135,49 @@ impl Preset {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_appearance_keeps_profile_layout_and_privacy_after_reload() {
+        use crate::config::{Agents, VisualPreset};
+        let mut c = Config::default();
+        c.bar.order = vec![Island::Notes, Island::Status, Island::Pill, Island::Apps];
+        c.bar.hide_idle_pill = true;
+        c.bar.launch_bounce = Some(true);
+        c.bar.magnify = false;
+        c.ai.t3 = false;
+        c.ai.claude = false;
+        c.ai.codex = false;
+        Preset::ALL[2].apply(&mut c.look);
+        let personal = c.clone();
+        for &preset in VisualPreset::ALL {
+            c.bar.visual_preset = preset;
+            let _ = (c.bar.edges(), c.bar.island_radius(48.0));
+            let mut expected = personal.clone();
+            expected.bar.visual_preset = preset;
+            assert_eq!(c, expected);
+        }
+        c.bar.visual_preset = VisualPreset::LiquidGlass;
+        c.switch_profile(Profile::Gaming);
+        assert!(c.alerts.do_not_disturb && c.launch_bounce() && !c.bar.magnify);
+        assert_eq!(c.bar.visual_preset, VisualPreset::LiquidGlass);
+        assert!(c.bar.dual_bar() && !c.bar.dual);
+        assert!(c.bar.hide_idle_pill && !c.ai.has_sources());
+        assert_eq!(c.alerts.agents, Agents::Off);
+        Preset::ALL[3].apply(&mut c.look);
+        let mut c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        c.switch_profile(Profile::Personal);
+        let mut c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(c.look, personal.look);
+        assert_eq!(c.bar.visual_preset, VisualPreset::LiquidGlass);
+        assert_eq!(c.bar.corner_radius(), 21.0);
+        c.bar.visual_preset = VisualPreset::SmoothX;
+        assert_eq!(c.bar, personal.bar);
+        assert_eq!(c.ai, personal.ai);
+        assert_eq!(c.alerts, personal.alerts);
+        c.switch_profile(Profile::Gaming);
+        assert_eq!(c.look.accent, "#56D6AE");
+        assert_eq!(c.bar.visual_preset, VisualPreset::SmoothX);
+    }
 
     #[test]
     fn profiles_remember_tweaks_across_restarts_but_keep_shared_settings() {

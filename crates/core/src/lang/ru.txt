@@ -588,3 +588,7 @@ Edit note = Изменить заметку
 Save = Сохранить
 Delete this note? = Удалить эту заметку?
 Note too long = Слишком длинная заметка
+Preview = Предпросмотр
+Apply = Применить
+Custom = Свой
+Bounce on app launch = Подпрыгивание при запуске приложения

@@ -6,7 +6,7 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island};
+use smooth_core::config::{Agents, Config, Island, VisualPreset};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
@@ -49,6 +49,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 preset.apply(&mut st.cfg.look);
                 st.pal = Palette::new(preset.theme == smooth_core::config::Theme::Dark, Color::parse(preset.accent).unwrap_or(st.accent), preset.tint);
             }
+            st.preview = val("preview").and_then(|s| VisualPreset::ALL.iter().copied().find(|p| format!("{p:?}").eq_ignore_ascii_case(s)));
             st.cfg.bar.dual |= has("dual");
             st.cfg.bar.hide_idle_pill = val("greeting") == Some("off");
             if let Some(radius) = val("radius").and_then(|s| s.parse().ok()) {
@@ -515,7 +516,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
-        None if st.cfg.bar.dual => (ctx.w, ctx.h),
+        None if st.cfg.bar.dual_bar() => (ctx.w, ctx.h),
         None => (1920.0, 130.0),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);

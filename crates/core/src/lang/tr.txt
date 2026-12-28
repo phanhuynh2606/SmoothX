@@ -591,3 +591,7 @@ Edit note = Notu düzenle
 Save = Kaydet
 Delete this note? = Bu not silinsin mi?
 Note too long = Not çok uzun
+Preview = Önizleme
+Apply = Uygula
+Custom = Özel
+Bounce on app launch = Uygulama açılırken zıplat

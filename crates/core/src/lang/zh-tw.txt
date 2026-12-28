@@ -591,3 +591,7 @@ Edit note = 編輯便箋
 Save = 儲存
 Delete this note? = 要刪除此便箋嗎？
 Note too long = 便箋過長
+Preview = 預覽
+Apply = 套用
+Custom = 自訂
+Bounce on app launch = 啟動應用程式時彈跳

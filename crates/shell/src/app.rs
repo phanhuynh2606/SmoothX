@@ -895,6 +895,10 @@ impl App {
     }
     /// The icon hops until the app has a new window, or it takes too long.
     pub fn starts(&mut self, id: &str) {
+        if self.motion.launch_hop(self.st.cfg.launch_bounce()).is_zero() {
+            self.poke(id, Poke::Up);
+            return;
+        }
         let had = self.open_windows(id);
         self.starting.retain(|s| s.0 != id);
         // An app that is open already may only come to the front.
@@ -905,18 +909,22 @@ impl App {
         self.st.tasks.iter().find(|t| t.id == id).map_or(0, |t| t.windows.len())
     }
     fn hop(&mut self) {
+        let time = self.motion.launch_hop(self.st.cfg.launch_bounce());
+        if time.is_zero() {
+            self.starting.clear();
+            return;
+        }
         let mut list = std::mem::take(&mut self.starting);
         list.retain_mut(|(id, had, left)| {
             let on = *left > 0 && self.open_windows(id) <= *had;
             if on {
                 *left -= 1;
-                self.poke(id, Poke::Hop(LEAP));
+                self.poke(id, Poke::Launch(time));
             }
             on
         });
         self.starting = list;
-        let time = self.motion.hop();
-        if !self.starting.is_empty() && !time.is_zero() {
+        if !self.starting.is_empty() {
             self.after(Tick::Hop, time.as_millis() as u64 + 40);
         }
     }
@@ -1671,6 +1679,7 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        self.st.preview = None;
         self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
@@ -1801,6 +1810,7 @@ impl App {
     }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
+        self.st.preview = None;
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;

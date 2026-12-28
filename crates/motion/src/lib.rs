@@ -215,10 +215,14 @@ impl Motion {
     }
     /// One hop of an icon, from the ground to the ground.
     pub fn hop(&self) -> Duration {
-        if self.style == Style::Calm {
-            Duration::ZERO
-        } else {
+        self.launch_hop(self.style != Style::Calm)
+    }
+    /// Launch feedback can be enabled separately even in Calm.
+    pub fn launch_hop(&self, enabled: bool) -> Duration {
+        if enabled {
             self.time(520.0)
+        } else {
+            Duration::ZERO
         }
     }
     /// Light spreading from a click.
@@ -289,6 +293,18 @@ mod tests {
         a.go(mid, 20.0, Some(Spring::new(19.0, 1.0)));
         let (x2, v2) = a.at(mid);
         assert!((x - x2).abs() < 1e-3 && (v - v2).abs() < 1e-2 && v > 0.0);
+    }
+
+    #[test]
+    fn launch_hop_respects_windows_even_when_explicitly_enabled() {
+        for style in [Style::Calm, Style::Springy] {
+            let mut m = Motion { style, ..Default::default() };
+            assert!(m.launch_hop(false).is_zero());
+            assert!(!m.launch_hop(true).is_zero());
+            assert_eq!(m.hop().is_zero(), style == Style::Calm);
+            m.reduced = true;
+            assert!(m.launch_hop(true).is_zero());
+        }
     }
 
     #[test]

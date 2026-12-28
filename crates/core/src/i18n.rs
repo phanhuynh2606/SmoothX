@@ -463,6 +463,10 @@ mod tests {
     }
     #[test]
     fn catalogs_are_whole() {
+        for key in ["Preview", "Apply", "Cancel", "Custom", "Bounce on app launch"] {
+            assert!(known(key), "missing translation for {key}");
+        }
+        assert_eq!(find("vi").unwrap().texts().one["Bounce on app launch"], "Nảy khi mở ứng dụng");
         assert_eq!(LOCALES[SOURCE].code, "en");
         assert!(LOCALES[SOURCE].texts().one.is_empty());
         let codes: HashSet<_> = LOCALES.iter().map(|l| l.code).collect();

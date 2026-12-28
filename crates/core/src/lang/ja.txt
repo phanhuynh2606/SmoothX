@@ -591,3 +591,7 @@ Edit note = メモを編集
 Save = 保存
 Delete this note? = このメモを削除しますか？
 Note too long = メモが長すぎます
+Preview = プレビュー
+Apply = 適用
+Custom = カスタム
+Bounce on app launch = アプリ起動時にアイコンを跳ねさせる

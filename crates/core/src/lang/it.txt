@@ -588,3 +588,7 @@ Edit note = Modifica nota
 Save = Salva
 Delete this note? = Eliminare questa nota?
 Note too long = Nota troppo lunga
+Preview = Anteprima
+Apply = Applica
+Custom = Personalizzato
+Bounce on app launch = Rimbalzo all’avvio di un’app

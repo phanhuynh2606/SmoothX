@@ -1,6 +1,6 @@
 # SmoothX · Danh sách công việc đến 1.0.0
 
-**Chỉ lập kế hoạch · 54 task theo phiên bản và 6 mục kiểm tra chung.** Bản Windows hiện tại là `0.6.0`. Chưa bắt đầu các công việc dưới đây. Các mốc 0.7, 0.8 và 0.9 dùng để chia việc và kiểm thử. Có thể gom chúng vào một lần phát hành 1.0.0.
+**Chỉ lập kế hoạch · 60 task theo phiên bản và 6 mục kiểm tra chung.** Bản Windows hiện tại là `0.6.0`. Chưa bắt đầu các công việc dưới đây. Các mốc 0.7, 0.8 và 0.9 dùng để chia việc và kiểm thử. Có thể gom chúng vào một lần phát hành 1.0.0.
 
 **Đích đến** — Chọn một kiểu giao diện gần MacBook trong một lần bấm, chỉnh riêng từng phần, xem thay đổi ngay và quay về bố cục cũ khi cần. Giữ SmoothX là ứng dụng Rust native trên Windows 11.
 
@@ -9,7 +9,7 @@
 | [0.7.0](#v070) | Menu Bar, tai thỏ, Liquid Glass, ba chế độ chính và công tắc nảy Dock | Cấu hình 0.6.0 và mẫu đã xem |
 | [0.8.0](#v080) | Dock tùy biến, animation nảy kiểu Mac, widget và bố cục theo màn hình | Bố cục và vùng tương tác 0.7 |
 | [0.9.0](#v090) | Control Center, Spotlight, Launchpad, menu theo ứng dụng | Điểm mở panel, Dock và điều hướng bàn phím |
-| [1.0.0](#v100) | Theme Editor, sáu mẫu, đo hiệu năng, kiểm thử nâng cấp và phát hành | Các mốc trước đã được nghiệm thu |
+| [1.0.0](#v100) | Theme Editor, sáu mẫu, đo hiệu năng, kiểm thử nâng cấp, phát hành và [GitHub Pages](#pages) | Các mốc trước đã được nghiệm thu |
 | [Kiểm tra chung](#qa) | Đối chiếu từng mốc với bản trước, ghi kết quả ngay trong file này | Áp dụng từ 0.7 |
 
 ## Điểm xuất phát và phạm vi
@@ -40,10 +40,10 @@ Ba mẫu đầu là ưu tiên của 0.7. Các mẫu còn lại dùng chung bộ 
 
 ### Cài đặt và di chuyển dữ liệu
 
-- [ ] **07-01** Ghi nhận bản 0.6.0 làm mốc. Lưu ảnh render với dữ liệu mẫu của thanh đơn, thanh kép và Bảng chính. Ghi lại cách mở Ghi chú, trạng thái lời chào và cài đặt chuyển động để phát hiện hồi quy.
-- [ ] **07-02** Thêm lựa chọn MacBook Pro, Liquid Glass và Custom vào **Cài đặt → Giao diện**. Cho xem trước, áp dụng và hủy. Khi đọc cấu hình cũ, giữ bố cục cũ cho đến khi người dùng chủ động chọn mẫu.
-- [ ] **07-03** Tách thuộc tính giao diện dùng chung và thuộc tính theo hồ sơ trong `config.rs` và `profiles.rs`. Kiểm thử chuyển Cá nhân → Chơi game → Cá nhân, thoát và mở lại. Màu, thứ tự widget và lựa chọn trước đó phải trở về đúng giá trị.
-- [ ] **07-04** Đặt mặc định cho trường mới, kiểm tra giá trị ngoài khoảng, bỏ qua một trường lỗi mà vẫn đọc được phần còn lại. Thử với cấu hình 0.6.0 thiếu toàn bộ trường mới. Không ghi lại file chỉ vì mở màn hình xem trước.
+- [x] **07-01** Ghi nhận bản 0.6.0 làm mốc. Lưu ảnh render với dữ liệu mẫu của thanh đơn, thanh kép và Bảng chính. Ghi lại cách mở Ghi chú, trạng thái lời chào và cài đặt chuyển động để phát hiện hồi quy.
+- [x] **07-02** Thêm lựa chọn MacBook Pro, Liquid Glass và Custom vào **Cài đặt → Giao diện**. Cho xem trước, áp dụng và hủy. Khi đọc cấu hình cũ, giữ bố cục cũ cho đến khi người dùng chủ động chọn mẫu.
+- [x] **07-03** Tách thuộc tính giao diện dùng chung và thuộc tính theo hồ sơ trong `config.rs` và `profiles.rs`. Kiểm thử chuyển Cá nhân → Chơi game → Cá nhân, thoát và mở lại. Màu, thứ tự widget và lựa chọn trước đó phải trở về đúng giá trị.
+- [x] **07-04** Đặt mặc định cho trường mới, kiểm tra giá trị ngoài khoảng, bỏ qua một trường lỗi mà vẫn đọc được phần còn lại. Thử với cấu hình 0.6.0 thiếu toàn bộ trường mới. Không ghi lại file chỉ vì mở màn hình xem trước.
 
 ### Menu Bar và tai thỏ
 
@@ -60,7 +60,7 @@ Ba mẫu đầu là ưu tiên của 0.7. Các mẫu còn lại dùng chung bộ 
 
 - [ ] **07-13** Dùng lại các nền Live, Wallpaper và Solid. Thêm sắc độ, độ mờ, viền sáng, vùng phản chiếu theo con trỏ và bóng cho Menu Bar, Dock và panel. So sánh trên nền sáng, tối và cửa sổ nhiều chữ.
 - [ ] **07-14** Đánh giá khúc xạ ở dải viền hẹp bằng compositor trên Windows. So sánh ảnh và chi phí GPU với viền sáng đơn giản. Khi không hỗ trợ thì dùng viền và blur. Tắt transparency trong Windows phải cho nền đặc, chữ vẫn rõ.
-- [ ] **07-15** Thêm công tắc **Nảy khi mở ứng dụng** độc lập với **Phóng to biểu tượng**. Giữ hành vi cũ khi chưa có cài đặt mới. Cho phép bật nảy riêng trong chế độ Êm dịu. Khi Windows tắt animation, luôn tôn trọng lựa chọn hệ thống.
+- [x] **07-15** Thêm công tắc **Nảy khi mở ứng dụng** độc lập với **Phóng to biểu tượng**. Giữ hành vi cũ khi chưa có cài đặt mới. Cho phép bật nảy riêng trong chế độ Êm dịu. Khi Windows tắt animation, luôn tôn trọng lựa chọn hệ thống.
 - [ ] **07-16** Bổ sung render bằng dữ liệu mẫu cho ba chế độ, trạng thái rảnh và đang chạy hẹn giờ. So sánh với bản demo, sau đó kiểm tra trên ứng dụng native bằng `--try` để xác nhận thực tế vùng bấm và bố cục.
 
 **Nghiệm thu 0.7** — Chọn được ba chế độ trong ứng dụng, bật/tắt tai thỏ và nảy riêng, không hiện lại lời chào, không mất Ghi chú khi đổi kiểu. Đóng mở ứng dụng vẫn giữ lựa chọn. Ghi rõ phần hiệu ứng nào đã chạy bằng compositor và phần nào dùng phương án thay thế.
@@ -113,7 +113,7 @@ Dùng lại dữ liệu, lệnh và quyền truy cập của Quick Settings, Sta
 **Nghiệm thu 0.9** — Mở, dùng và đóng từng bảng bằng chuột lẫn bàn phím. Thử trên ứng dụng có và không có menu truy cập được. Không giữ phím hoặc focus sau khi đóng, không kích hoạt lại các nguồn dữ liệu đã tắt.
 
 <a id="v100"></a>
-## 1.0.0 · Theme Editor, hiệu năng và phát hành
+## 1.0.0 · Theme Editor, hiệu năng, phát hành và GitHub Pages
 
 ### Tùy chỉnh trực tiếp
 
@@ -139,7 +139,19 @@ Dùng lại dữ liệu, lệnh và quyền truy cập của Quick Settings, Sta
 - [ ] **10-14** Đồng bộ số phiên bản thực phát hành trong `Cargo.toml`, các package liên quan trong `Cargo.lock` và mục tương ứng trong `CHANGELOG.md`. Đối chiếu `--version`, Windows File Properties và **Giới thiệu** trên chính file release. Nếu chỉ phát hành 1.0.0, không tạo tag trung gian.
 - [ ] **10-15** Khi được phép phát hành, xác nhận CI xanh trên đúng commit, tạo tag `v1.0.0` tại repo SmoothX và kiểm tra workflow release. Kiểm tra `smoothx.exe`, `SHA256SUMS.txt`, ghi chú phát hành và thử cập nhật từ bản cũ trong môi trường thử. Ghi link release, commit và kết quả vào hàng 1.0 bên dưới.
 
-**Nghiệm thu 1.0** — Bản cài mới và bản nâng cấp đều mở được, chọn mẫu, chỉnh, lưu và khôi phục được sau khi mở lại. Phân biệt rõ bản build local, bản qua CI và bản đã công bố trên GitHub Releases.
+<a id="pages"></a>
+### Landing Page trên GitHub Pages
+
+GitHub Pages đã bật ở chế độ GitHub Actions. Khi lập kế hoạch, `https://phanhuynh2606.github.io/SmoothX/` trả về 404 và repo chưa có workflow deploy trang. Có thể chuẩn bị và thử trang trước khi phát hành ứng dụng ở 10-15.
+
+- [ ] **10-16** Thiết kế Landing Page theo phong cách macOS Liquid Glass. Đặt phần giới thiệu SmoothX cho Windows 11, nút **Thử demo** và **Tải xuống** ở đầu trang. Kiểm tra bố cục trên điện thoại, desktop và màn hình ultrawide, kể cả khi trình duyệt không hỗ trợ blur.
+- [ ] **10-17** Dựng demo tương tác cho cả sáu mẫu giao diện. Cho đổi theme, mở rộng tai thỏ, rê để phóng to Dock và bấm icon để thử animation nảy. Hỗ trợ cảm ứng, bàn phím và `prefers-reduced-motion`. Chỉ dùng dữ liệu mẫu và lưu tài nguyên demo trong Git để trang hoạt động trên bản clone mới.
+- [ ] **10-18** So sánh SmoothX, Smooth gốc và Windhawk kèm mod Mac Island & Dock theo giao diện, tùy chỉnh và tài nguyên. Ghi phiên bản, cấu hình, quy trình đo và phạm vi tiến trình. Chỉ đặt số liệu cạnh nhau khi đo cùng điều kiện, ghi rõ phần chưa đo.
+- [ ] **10-19** Cho nút **Tải xuống** tự lấy bản stable mới nhất từ GitHub Releases của `phanhuynh2606/SmoothX`. Hiện phiên bản, liên kết `smoothx.exe` và `SHA256SUMS.txt` cùng tag. Nếu chưa có release, thiếu file hoặc API lỗi, báo đúng trạng thái và dẫn tới danh sách Releases để tránh link tải hỏng.
+- [ ] **10-20** Đưa hướng dẫn cài đặt, tùy chỉnh Menu Bar, tai thỏ, Dock và animation lên trang. Dùng lại tài liệu và ảnh ở 10-13, liên kết Changelog và mã nguồn. Gắn nhãn rõ những gì mới có trong demo để người dùng biết bản tải về hỗ trợ gì.
+- [ ] **10-21** Thêm `.github/workflows/pages.yml` để kiểm tra trang trên pull request và tự deploy khi thay đổi website được đưa vào `main`. Chỉ xuất bản tài nguyên website. Kiểm tra trang chủ, ảnh, CSS, JavaScript và liên kết dưới đường dẫn `/SmoothX/`. Ghi URL trang và lần deploy thành công vào bảng tiến độ.
+
+**Nghiệm thu 1.0** — Bản cài mới và bản nâng cấp đều mở được, chọn mẫu, chỉnh, lưu và khôi phục được sau khi mở lại. Phân biệt rõ bản build local, bản qua CI và bản đã công bố trên GitHub Releases. Mở GitHub Pages khi chưa đăng nhập phải nhận HTTP 200, thử được demo và tải đúng file của bản stable mới nhất sau khi phát hành.
 
 <a id="qa"></a>
 ## Kiểm tra chung và ghi nhận tiến độ
@@ -175,8 +187,8 @@ Lần đo tham khảo trước đây của bản thử SmoothX là **14,97 MiB P
 
 | Mốc | Tiến độ ban đầu | Bản build, kết quả và bằng chứng | Còn vướng |
 | --- | ---: | --- | --- |
-| 0.7.0 | 0/16 | Chưa triển khai | — |
+| 0.7.0 | 5/16 | Wave 1A xong (`07-01..07-04`, `07-15`), 297 test qua (3 ignored), baseline tại `target/smoothx-checks/baseline-060/` | Đang làm Wave 1B (`07-05..07-14`, `07-16`) |
 | 0.8.0 | 0/14 | Chưa triển khai | — |
 | 0.9.0 | 0/9 | Chưa triển khai | — |
-| 1.0.0 | 0/15 | Chưa triển khai | — |
+| 1.0.0 | 0/21 | Chưa triển khai | — |
 | Kiểm tra chung | 0/6 | Lặp lại theo mốc, cập nhật kết quả gần nhất | — |

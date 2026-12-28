@@ -589,3 +589,7 @@ Edit note = Upravit poznámku
 Save = Uložit
 Delete this note? = Smazat tuto poznámku?
 Note too long = Poznámka je příliš dlouhá
+Preview = Náhled
+Apply = Použít
+Custom = Vlastní
+Bounce on app launch = Poskočení při spuštění aplikace

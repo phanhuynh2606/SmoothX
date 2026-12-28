@@ -1,4 +1,4 @@
-//! Settings. Each page is a list of rows; every change applies at once.
+//! Settings. Each page is a list of rows; only visual presets wait for Apply.
 use super::bar::{limit, utc};
 use super::welcome::mark;
 use crate::state::*;
@@ -227,6 +227,8 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Step aside for games"), tr("Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
         }
         Page::Look => {
+            l.section(tr("Preview"));
+            appearance(l);
             l.section(tr("Theme presets"));
             presets(l);
             l.section(tr("Glass"));
@@ -253,11 +255,15 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Bar => {
             l.section(tr("Position"));
-            l.toggle(tr("Dual Bar"), tr("Widgets and pill at the top, apps at the bottom"), cfg.bar.dual, |c| c.bar.dual ^= true);
-            if !cfg.bar.dual {
-                l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            if matches!(cfg.bar.visual_preset, VisualPreset::SmoothX | VisualPreset::Custom) {
+                l.toggle(tr("Dual Bar"), tr("Widgets and pill at the top, apps at the bottom"), cfg.bar.dual, |c| c.bar.dual ^= true);
+                if !cfg.bar.dual {
+                    l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+                }
+                l.pixels(tr("Corner radius"), cfg.bar.radius, 0.0, Bar::RADIUS_MAX, Slide::Radius);
+            } else {
+                l.button(tr("Appearance"), "", tr("Custom"), Act::Open(What::Settings(Page::Look)));
             }
-            l.pixels(tr("Corner radius"), cfg.bar.radius, 0.0, Bar::RADIUS_MAX, Slide::Radius);
             l.toggle(tr("Hide the pill when idle"), tr("Click the clock to open Home. Live activities still appear."), cfg.bar.hide_idle_pill, |c| c.bar.hide_idle_pill ^= true);
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
@@ -275,7 +281,7 @@ fn rows(l: &mut List, p: Page) {
             );
             match cfg.bar.hide {
                 Hide::Never => {
-                    let sub = if cfg.bar.dual { tr("Maximised windows stay between the bars") } else { tr("Maximised windows end above it") };
+                    let sub = if cfg.bar.dual_bar() { tr("Maximised windows stay between the bars") } else { tr("Maximised windows end above it") };
                     l.toggle(tr("Keep space for the bar"), sub, cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);
                 }
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
@@ -294,6 +300,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             l.pixels(tr("App icon size"), cfg.bar.icon_size, Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX, Slide::IconSize);
+            l.toggle(tr("Bounce on app launch"), "", cfg.launch_bounce(), |c| c.bar.launch_bounce = Some(!c.launch_bounce()));
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
             for id in &cfg.bar.hidden_apps {
@@ -534,6 +541,48 @@ fn profiles(l: &mut List) {
             ui.text(title, q, 13.0, 600, c.text);
             ui.spot(tile, title, 13.0, Act::Set(Rc::new(move |cfg| cfg.switch_profile(profile)))).role = Role::Radio(active);
         }
+    }
+}
+
+fn appearance(l: &mut List) {
+    let choices = l.a.cut_top(38.0);
+    let mut row = l.a.cut_top(80.0).inset(0.0, 6.0);
+    if l.dry {
+        return;
+    }
+    let ui = &mut l.ui;
+    let sample = ui.st.preview_bar();
+    let items = VisualPreset::ALL
+        .iter()
+        .map(|&preset| {
+            let name = match preset {
+                VisualPreset::SmoothX => "SmoothX",
+                VisualPreset::MacBookPro => "MacBook Pro",
+                VisualPreset::LiquidGlass => "Liquid Glass",
+                VisualPreset::Custom => tr("Custom"),
+            };
+            (name.into(), preset == sample.visual_preset, Act::Preview(Some(preset)))
+        })
+        .collect::<Vec<_>>();
+    ui.segments(choices, &items);
+
+    let mut screen = row.cut_left(row.w * 0.55);
+    ui.p.fill_gradient(screen, 9.0, &[(0.0, ui.c.track), (1.0, ui.c.accent.alpha(0.45))], true);
+    screen = screen.inset(8.0, 6.0);
+    for &edge in sample.edges() {
+        let mut strip = if edge == Edge::Top { screen.cut_top(18.0) } else { screen.cut_bottom(18.0) };
+        if sample.dual_bar() && edge == Edge::Bottom {
+            strip = strip.center(strip.w * 0.5, strip.h);
+        }
+        ui.p.fill(strip, sample.corner_radius() * 0.375, ui.c.raised);
+        for i in -2..=2 {
+            ui.p.circle(strip.cx() + i as f32 * 18.0, strip.cy(), 4.0, ui.c.accent);
+        }
+    }
+    if ui.st.preview.is_some() {
+        let buttons = row.inset(8.0, 16.0).columns(2, 6.0);
+        ui.button(buttons[0], None, tr("Cancel"), Kind::Normal, Act::Preview(None));
+        ui.button(buttons[1], None, tr("Apply"), Kind::Primary, Act::ApplyPreset);
     }
 }
 

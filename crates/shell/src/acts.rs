@@ -403,6 +403,16 @@ impl App {
                 self.set_field(None);
                 self.set(|c| c.weather.town = Some(t));
             }
+            Act::Preview(preset) => {
+                self.st.preview = preset;
+                self.dirty |= topic::VIEW;
+            }
+            Act::ApplyPreset => {
+                if let Some(preset) = self.st.preview.take() {
+                    self.set(|c| c.bar.visual_preset = preset);
+                    self.dirty |= topic::VIEW;
+                }
+            }
             Act::Set(f) => self.set(|c| f(c)),
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {

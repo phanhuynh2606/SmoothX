@@ -50,6 +50,7 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(Glass { Live, Wallpaper, Solid });
+choice!(VisualPreset { SmoothX, MacBookPro, LiquidGlass, Custom });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
@@ -207,6 +208,7 @@ pub struct Bar {
     pub edge: Edge,
     /// Keep the single-bar edge when switching to widgets above and the dock below.
     pub dual: bool,
+    pub visual_preset: VisualPreset,
     pub hide_idle_pill: bool,
     /// Corner radius of resting islands, in device-independent pixels.
     pub radius: f32,
@@ -222,6 +224,8 @@ pub struct Bar {
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
+    /// None follows the motion style as in 0.6.0.
+    pub launch_bounce: Option<bool>,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -253,8 +257,21 @@ impl Bar {
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
 
+    // Presets overlay the profile's layout so returning to SmoothX restores it.
+    pub fn dual_bar(&self) -> bool {
+        self.dual || matches!(self.visual_preset, VisualPreset::MacBookPro | VisualPreset::LiquidGlass)
+    }
+
+    pub fn corner_radius(&self) -> f32 {
+        match self.visual_preset {
+            VisualPreset::MacBookPro => 8.0,
+            VisualPreset::LiquidGlass => 21.0,
+            _ => self.radius,
+        }
+    }
+
     pub fn edges(&self) -> &[Edge] {
-        if self.dual {
+        if self.dual_bar() {
             Edge::ALL
         } else {
             std::slice::from_ref(&self.edge)
@@ -263,14 +280,14 @@ impl Bar {
 
     pub fn edge_for(&self, island: Island) -> Edge {
         match island {
-            _ if !self.dual => self.edge,
+            _ if !self.dual_bar() => self.edge,
             Island::Apps | Island::ShowDesktop => Edge::Bottom,
             _ => Edge::Top,
         }
     }
 
     pub fn island_radius(&self, height: f32) -> f32 {
-        self.radius.min(height / 2.0)
+        self.corner_radius().min(height / 2.0)
     }
 
     /// Reorder one row, keeping the other row's slots for a return to a single bar.
@@ -280,7 +297,7 @@ impl Bar {
         row.retain(|i| *i != island && same(*i));
         let at = next.and_then(|k| row.iter().position(|i| *i == k)).unwrap_or(row.len());
         row.insert(at, island);
-        if !self.dual {
+        if !self.dual_bar() {
             return row;
         }
         let mut order = self.order.clone();
@@ -405,6 +422,7 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             dual: false,
+            visual_preset: VisualPreset::default(),
             hide_idle_pill: false,
             radius: Self::RADIUS_MAX,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
@@ -415,6 +433,7 @@ impl Default for Bar {
             reserve_space: true,
             icon_size: 26.0,
             magnify: true,
+            launch_bounce: None,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
@@ -515,6 +534,10 @@ impl Config {
         c.repair();
         c
     }
+    pub fn launch_bounce(&self) -> bool {
+        self.bar.launch_bounce.unwrap_or(self.look.style != MotionStyle::Calm)
+    }
+
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
         self.home.notifications || self.alerts.in_pill || self.alerts.codes

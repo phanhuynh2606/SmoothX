@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Bar, Config, Island, VisualPreset};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -239,6 +239,8 @@ pub enum Act {
     Copy(String),
     Town(Town),
     Set(Change),
+    Preview(Option<VisualPreset>),
+    ApplyPreset,
     Autostart(bool),
     Claude(Claude),
     /// Ask for a new version now.
@@ -363,6 +365,7 @@ pub enum Pill {
 
 pub struct State {
     pub cfg: Config,
+    pub preview: Option<VisualPreset>,
     pub look: os::util::SystemLook,
     pub pal: Palette,
     /// Taken from the wallpaper.
@@ -458,12 +461,19 @@ pub struct State {
 }
 
 impl State {
+    /// A local sample, never part of the configuration saved by the shell.
+    pub fn preview_bar(&self) -> Bar {
+        let bar = &self.cfg.bar;
+        Bar { visual_preset: self.preview.unwrap_or(bar.visual_preset), dual: bar.dual, radius: bar.radius, edge: bar.edge, ..Bar::default() }
+    }
+
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
             cfg,
+            preview: None,
             look,
             accent,
             now,
@@ -704,6 +714,29 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_and_cancel_keep_the_legacy_file_and_notes_untouched() {
+        let path = std::env::temp_dir().join(format!("smooth-preview-{}.toml", std::process::id()));
+        let text = "[bar]\norder = ['notes','status','pill','apps']\nhide_idle_pill = true\nradius = 7.0\n";
+        std::fs::write(&path, text).unwrap();
+        let cfg = Config::load(&path);
+        let mut st = State::new(cfg.clone(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "vi", accent: None });
+        st.memos = (1..=5).map(|at| Memo { text: format!("Ghi chú {at}\n東京"), at }).collect();
+        let notes = st.memos.clone();
+        for &preset in VisualPreset::ALL {
+            st.preview = Some(preset);
+            let sample = st.preview_bar();
+            assert_eq!(sample.visual_preset, preset);
+            assert_eq!(sample.dual_bar(), matches!(preset, VisualPreset::MacBookPro | VisualPreset::LiquidGlass));
+            assert_eq!(st.cfg, cfg);
+            st.preview = None;
+            assert_eq!(st.preview_bar().corner_radius(), 7.0);
+        }
+        assert_eq!(st.memos, notes);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        std::fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });

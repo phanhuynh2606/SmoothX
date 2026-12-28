@@ -589,3 +589,7 @@ Edit note = Jegyzet szerkesztése
 Save = Mentés
 Delete this note? = Törlöd ezt a jegyzetet?
 Note too long = Túl hosszú jegyzet
+Preview = Előnézet
+Apply = Alkalmaz
+Custom = Egyéni
+Bounce on app launch = Ugrálás az alkalmazás indításakor
