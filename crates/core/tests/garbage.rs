@@ -74,7 +74,7 @@ fn network_answers() {
 fn releases() {
     feed(
         &[
-            r##"{"tag_name":"v0.3.0","html_url":"https://github.com/phanhuynh2606/SmoothX/releases/tag/v0.3.0","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"smoothx.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/phanhuynh2606/SmoothX/releases/assets/1","browser_download_url":"https://github.com/phanhuynh2606/SmoothX/releases/download/v0.3.0/smoothx.exe"}]}"##,
+            r##"{"tag_name":"v0.3.0","draft":false,"prerelease":false,"html_url":"https://github.com/phanhuynh2606/SmoothX/releases/tag/v0.3.0","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"smoothx.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/phanhuynh2606/SmoothX/releases/assets/1","browser_download_url":"https://github.com/phanhuynh2606/SmoothX/releases/download/v0.3.0/smoothx.exe"}]}"##,
         ],
         |t| drop(release::read(t)),
     );

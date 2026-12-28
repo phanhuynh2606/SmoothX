@@ -54,6 +54,7 @@ choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
+choice!(UpdateMode { NotifyOnly, Off, Automatic });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
@@ -101,6 +102,7 @@ pub enum Island {
     Network,
     Ai,
     Github,
+    Developer,
     ScreenTime,
     Wallpaper,
     Tray,
@@ -118,6 +120,7 @@ impl Island {
         Island::Network,
         Island::Ai,
         Island::Github,
+        Island::Developer,
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
@@ -132,6 +135,7 @@ impl Island {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub profiles: crate::profiles::Profiles,
     pub general: General,
     pub look: Look,
     pub bar: Bar,
@@ -160,8 +164,23 @@ pub struct General {
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
-    /// Ask GitHub for new versions.
-    pub updates: bool,
+    #[serde(deserialize_with = "update_mode")]
+    pub updates: UpdateMode,
+}
+
+/// The old switch only allowed checks. It never gave permission to install.
+fn update_mode<'de, D: serde::Deserializer<'de>>(d: D) -> Result<UpdateMode, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Setting {
+        Mode(UpdateMode),
+        Legacy(bool),
+    }
+    Ok(match Setting::deserialize(d)? {
+        Setting::Mode(mode) => mode,
+        Setting::Legacy(true) => UpdateMode::NotifyOnly,
+        Setting::Legacy(false) => UpdateMode::Off,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -184,6 +203,10 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// Keep the single-bar edge when switching to widgets above and the dock below.
+    pub dual: bool,
+    /// Corner radius of resting islands, in device-independent pixels.
+    pub radius: f32,
     pub order: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
@@ -223,8 +246,46 @@ impl Bar {
 }
 
 impl Bar {
+    pub const RADIUS_MAX: f32 = 24.0;
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+
+    pub fn edges(&self) -> &[Edge] {
+        if self.dual {
+            Edge::ALL
+        } else {
+            std::slice::from_ref(&self.edge)
+        }
+    }
+
+    pub fn edge_for(&self, island: Island) -> Edge {
+        match island {
+            _ if !self.dual => self.edge,
+            Island::Apps | Island::ShowDesktop => Edge::Bottom,
+            _ => Edge::Top,
+        }
+    }
+
+    pub fn island_radius(&self, height: f32) -> f32 {
+        self.radius.min(height / 2.0)
+    }
+
+    /// Reorder one row, keeping the other row's slots for a return to a single bar.
+    pub fn order_before(&self, island: Island, next: Option<Island>) -> Vec<Island> {
+        let same = |i| self.edge_for(i) == self.edge_for(island);
+        let mut row = self.order.clone();
+        row.retain(|i| *i != island && same(*i));
+        let at = next.and_then(|k| row.iter().position(|i| *i == k)).unwrap_or(row.len());
+        row.insert(at, island);
+        if !self.dual {
+            return row;
+        }
+        let mut order = self.order.clone();
+        for (dst, src) in order.iter_mut().filter(|i| same(**i)).zip(row) {
+            *dst = src;
+        }
+        order
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -316,7 +377,7 @@ impl Default for General {
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
-            updates: true,
+            updates: UpdateMode::default(),
         }
     }
 }
@@ -340,6 +401,8 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            dual: false,
+            radius: Self::RADIUS_MAX,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
@@ -396,6 +459,10 @@ impl Default for Ai {
     }
 }
 impl Ai {
+    /// A read that started before a source was disabled must not put it back on screen.
+    pub fn same_sources(&self, other: &Self) -> bool {
+        self.t3 == other.t3 && self.claude == other.claude && self.codex == other.codex && self.sources == other.sources
+    }
     /// What to show for a limit of which this share, 0–1, is used.
     pub fn shown(&self, used: f32) -> f32 {
         match self.count {
@@ -425,6 +492,7 @@ impl Config {
             toml::Value::Table(good).try_into().unwrap_or_default()
         }
         let mut c = Config {
+            profiles: section(&t, "profiles"),
             general: section(&t, "general"),
             look: section(&t, "look"),
             bar: section(&t, "bar"),
@@ -456,6 +524,7 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.bar.radius = if self.bar.radius.is_finite() { self.bar.radius.clamp(0.0, Bar::RADIUS_MAX) } else { Bar::RADIUS_MAX };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -480,6 +549,39 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dragging_an_island_only_changes_its_own_row() {
+        use Island::*;
+        let mut bar = Bar { dual: true, order: vec![Cpu, Apps, Pill, Status, ShowDesktop], ..Bar::default() };
+        assert_eq!(bar.order_before(Cpu, None), [Pill, Apps, Status, Cpu, ShowDesktop]);
+        assert_eq!(bar.order_before(ShowDesktop, Some(Apps)), [Cpu, ShowDesktop, Pill, Status, Apps]);
+        bar.dual = false;
+        assert_eq!(bar.order_before(Cpu, None), [Apps, Pill, Status, ShowDesktop, Cpu]);
+    }
+
+    #[test]
+    fn dual_bar_preserves_the_single_edge_and_roundness() {
+        let mut c = Config::parse("[bar]\nedge = 'top'");
+        assert!(!c.bar.dual);
+        assert_eq!(c.bar.edges(), &[Edge::Top]);
+        assert_eq!(c.bar.island_radius(40.0), 20.0);
+        assert_eq!(c.bar.island_radius(62.0), 24.0);
+        c.bar.dual = true;
+        c.bar.radius = 6.0;
+        let mut bar = Config::parse(&toml::to_string_pretty(&c).unwrap()).bar;
+        assert_eq!(bar.edges().len(), 2);
+        assert_eq!(bar.island_radius(46.0), 6.0);
+        assert_eq!(bar.edge_for(Island::Apps), Edge::Bottom);
+        assert_eq!(bar.edge_for(Island::Pill), Edge::Top);
+        bar.dual = false;
+        assert_eq!(bar.edge_for(Island::Apps), Edge::Top);
+        for (raw, expected) in [("-9", 0.0), ("8", 8.0), ("99.0", 24.0), ("nan", 24.0), ("'bad'", 24.0)] {
+            let bar = Config::parse(&format!("[bar]\ndual = true\nradius = {raw}")).bar;
+            assert!(bar.dual);
+            assert_eq!(bar.radius, expected);
+        }
+    }
+
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");
@@ -519,6 +621,33 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn changing_ai_visibility_does_not_replace_the_sources() {
+        let a = Ai::default();
+        let mut b = a.clone();
+        b.accounts.insert("codex".into(), Seat::Hidden);
+        assert!(a.same_sources(&b));
+        b.codex = false;
+        assert!(!a.same_sources(&b));
+        b.codex = a.codex;
+        b.sources.push("data.json".into());
+        assert!(!a.same_sources(&b));
+    }
+    #[test]
+    fn update_mode_requires_explicit_opt_in() {
+        let read = |value: &str| Config::parse(&format!("[general]\nupdates = {value}\nname = 'Ola'"));
+        assert_eq!(Config::default().general.updates, UpdateMode::NotifyOnly);
+        assert_eq!(read("false").general.updates, UpdateMode::Off);
+        assert_eq!(Config::parse("[general]\nupdates = false\nsize = 'unknown'").general.updates, UpdateMode::Off);
+        assert_eq!(read("true").general.updates, UpdateMode::NotifyOnly);
+        assert_eq!(read("'unknown'").general.updates, UpdateMode::NotifyOnly);
+        assert_eq!(read("'unknown'").general.name, "Ola");
+        for (value, mode) in [("'off'", UpdateMode::Off), ("'notify-only'", UpdateMode::NotifyOnly), ("'automatic'", UpdateMode::Automatic)] {
+            let c = read(value);
+            assert_eq!(c.general.updates, mode);
+            assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        }
     }
     #[test]
     fn languages_round_trip() {

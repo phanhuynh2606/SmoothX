@@ -6,6 +6,7 @@ use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{plural, tr};
+use smooth_core::profiles::{Preset, Profile};
 use smooth_core::release::Version;
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
@@ -26,7 +27,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
-        Page::Ai => (g::BOLT, tr("AI limits")),
+        Page::Ai => (g::BOLT, tr("AI dashboard")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
@@ -119,6 +120,13 @@ impl List<'_, '_, '_> {
     fn toggle(&mut self, title: &str, sub: &str, on: bool, f: fn(&mut Config)) {
         self.switch(title, sub, on, Act::Set(Rc::new(f)));
     }
+    fn pixels(&mut self, title: &str, value: f32, min: f32, max: f32, slide: Slide) {
+        if let Some(q) = self.row(title, "", 250.0) {
+            let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
+            self.ui.slider(slider, (value - min) / (max - min), None, title, slide);
+            self.ui.right(&format!("{value:.0} px"), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, self.ui.c.text);
+        }
+    }
     fn switch(&mut self, title: &str, sub: &str, on: bool, act: Act) {
         if let Some(r) = self.card(title, sub, 44.0) {
             self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, title, act);
@@ -187,8 +195,9 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Cpu => tr("Processor"),
         Island::Disk => tr("Disks"),
         Island::Network => tr("Network"),
-        Island::Ai => tr("AI limits"),
+        Island::Ai => tr("AI dashboard"),
         Island::Github => "GitHub",
+        Island::Developer => tr("Developer"),
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
@@ -200,6 +209,8 @@ fn rows(l: &mut List, p: Page) {
     let cfg = &st.cfg;
     match p {
         Page::General => {
+            l.section(tr("Profiles"));
+            profiles(l);
             l.section(tr("Basics"));
             let all = smooth_core::i18n::locales();
             let label = smooth_core::i18n::find(&cfg.general.language).map_or(tr("Auto"), |l| l.name());
@@ -215,6 +226,8 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Step aside for games"), tr("Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
         }
         Page::Look => {
+            l.section(tr("Theme presets"));
+            presets(l);
             l.section(tr("Glass"));
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             l.pick(
@@ -239,7 +252,11 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Bar => {
             l.section(tr("Position"));
-            l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            l.toggle(tr("Dual Bar"), tr("Widgets and pill at the top, apps at the bottom"), cfg.bar.dual, |c| c.bar.dual ^= true);
+            if !cfg.bar.dual {
+                l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            }
+            l.pixels(tr("Corner radius"), cfg.bar.radius, 0.0, Bar::RADIUS_MAX, Slide::Radius);
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(
@@ -255,7 +272,10 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );
             match cfg.bar.hide {
-                Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
+                Hide::Never => {
+                    let sub = if cfg.bar.dual { tr("Maximised windows stay between the bars") } else { tr("Maximised windows end above it") };
+                    l.toggle(tr("Keep space for the bar"), sub, cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);
+                }
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
@@ -271,14 +291,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
-            if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
-                let size = cfg.bar.icon_size;
-                let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
-                let range = Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN;
-                l.ui.slider(slider, (size - Bar::ICON_SIZE_MIN) / range, None, tr("App icon size"), Slide::IconSize);
-                let color = l.ui.c.text;
-                l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
-            }
+            l.pixels(tr("App icon size"), cfg.bar.icon_size, Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX, Slide::IconSize);
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
             for id in &cfg.bar.hidden_apps {
@@ -405,7 +418,7 @@ fn rows(l: &mut List, p: Page) {
                 l.section(tr("Accounts"));
                 for (p, seat) in st.accounts.iter().zip(seats(&cfg.ai, &st.accounts)) {
                     let used = p.main(cfg.ai.number, utc(st)).map_or(String::new(), |w| limit(&cfg.ai, w.used));
-                    let sub = if p.maker == p.name { used } else { format!("{}, {used}", p.maker) };
+                    let sub = if p.name.starts_with(&p.maker) { used } else { format!("{}, {used}", p.maker) };
                     let to = |s: Seat| -> Change {
                         let id = p.id.clone();
                         Rc::new(move |c: &mut Config| {
@@ -479,7 +492,12 @@ fn rows(l: &mut List, p: Page) {
                 (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
                 (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
             }
-            l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
+            l.pick(
+                tr("Update mode"),
+                "",
+                picks!(cfg.general.updates, general.updates; tr("Off") => UpdateMode::Off, tr("Notify Only") => UpdateMode::NotifyOnly, tr("Automatic") => UpdateMode::Automatic),
+            );
+            l.note(tr("Automatic installs verified updates and restarts SmoothX when no game or full-screen app is active."));
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
@@ -488,6 +506,69 @@ fn rows(l: &mut List, p: Page) {
 
 /// Limits from anywhere, in the format of `usage::own`.
 const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "used": 40, "of": 200, "resets_at": "2027-02-01", "minutes": 43200}]}"#;
+
+fn profiles(l: &mut List) {
+    let mut area = l.a.cut_top(100.0);
+    if l.dry {
+        return;
+    }
+    let ui = &mut l.ui;
+    let c = ui.c;
+    for row in Profile::ALL.chunks(3) {
+        for (&profile, tile) in row.iter().zip(area.cut_top(50.0).inset(0.0, 3.0).columns(3, 7.0)) {
+            let (icon, title) = match profile {
+                Profile::Personal => (g::PERSON, tr("Personal")),
+                Profile::Developer => (g::CODE, tr("Developer")),
+                Profile::Gaming => (g::SPEED, tr("Gaming")),
+                Profile::Media => (g::HEADPHONES, tr("Music")),
+                Profile::Focus => (g::FOCUS, tr("Focus")),
+                Profile::Minimal => (g::LEAF, tr("Minimal")),
+            };
+            let active = ui.st.cfg.profiles.active == profile;
+            ui.p.fill(tile, 13.0, if active { c.accent.alpha(0.17) } else { c.card });
+            let mut q = tile.inset(12.0, 0.0);
+            ui.p.icon(icon, q.cut_left(20.0), 15.0, if active { c.accent } else { c.dim });
+            q.cut_left(8.0);
+            if active {
+                ui.p.stroke(tile.inset(0.5, 0.5), 13.0, 1.0, c.accent);
+                ui.p.icon(g::CHECK, q.cut_right(16.0), 12.0, c.accent);
+            }
+            ui.text(title, q, 13.0, 600, c.text);
+            ui.spot(tile, title, 13.0, Act::Set(Rc::new(move |cfg| cfg.switch_profile(profile)))).role = Role::Radio(active);
+        }
+    }
+}
+
+fn presets(l: &mut List) {
+    let area = l.a.cut_top(88.0);
+    if l.dry {
+        return;
+    }
+    let ui = &mut l.ui;
+    let c = ui.c;
+    let look = &ui.st.cfg.look;
+    for (p, tile) in Preset::ALL.into_iter().zip(area.inset(0.0, 3.0).columns(4, 8.0)) {
+        let active = (look.theme, look.glass, look.accent.as_str(), look.tint) == (p.theme, p.glass, p.accent, p.tint);
+        let accent = smooth_core::color::Color::parse(p.accent).unwrap_or(c.accent);
+        let base = if p.theme == Theme::Dark { smooth_core::color::rgb(0x111523) } else { smooth_core::color::rgb(0xf2f3fa) };
+        ui.p.fill(tile, 13.0, c.card);
+        let mut q = tile.inset(5.0, 5.0);
+        let preview = q.cut_top(47.0);
+        ui.p.fill_gradient(preview, 9.0, &[(0.0, base), (1.0, base.mix(accent, 0.68))], true);
+        let bar = preview.center(86.0, 23.0);
+        ui.p.fill(bar, 11.5, base.alpha(0.86));
+        ui.p.circle(bar.x + 12.0, bar.cy(), 5.0, accent);
+        ui.p.fill(rect(bar.x + 23.0, bar.cy() - 2.0, 32.0, 4.0), 2.0, accent.alpha(0.62));
+        ui.p.circle(bar.right() - 12.0, bar.cy(), 3.0, accent);
+        if active {
+            ui.p.stroke(tile.inset(0.75, 0.75), 13.0, 1.5, c.accent);
+            ui.p.icon(g::CHECK, q.cut_right(19.0), 12.0, c.accent);
+            q.cut_left(19.0);
+        }
+        ui.center(p.name, q, 12.5, 600, c.text);
+        ui.spot(tile, p.name, 13.0, Act::Set(Rc::new(move |cfg| p.apply(&mut cfg.look)))).role = Role::Radio(active);
+    }
+}
 
 fn accent(l: &mut List) {
     let st = l.ui.st;

@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme, UpdateMode};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -69,6 +69,7 @@ pub enum Tick {
     Weather,
     Calendars,
     Github,
+    Developer,
     Limits,
     Agents,
     /// Is there a new version?
@@ -231,6 +232,8 @@ pub struct App {
     apps_again: Vec<u64>,
     /// About updates, from one run to the next.
     memory: Memory,
+    /// An automatic update waiting for the game or full-screen window to leave.
+    auto_pending: bool,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
     quit: bool,
@@ -329,6 +332,7 @@ impl App {
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
+            auto_pending: false,
             pins_were: vec![],
             quit: false,
         };
@@ -493,6 +497,11 @@ impl App {
             _ => None,
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
+        if widget != Some(Island::Developer) || !self.visible || self.game {
+            self.cancel(Tick::Developer);
+        } else if !self.st.developer_busy && !self.waiting(Tick::Developer) {
+            self.after(Tick::Developer, 0);
+        }
         let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
@@ -666,12 +675,23 @@ impl App {
                     self.after(Tick::Calendars, 30 * 60_000);
                 }
             }
+            Tick::Developer => {
+                if self.visible && !self.game && self.panel() == Some(&What::Widget(Island::Developer)) && !self.st.developer_busy {
+                    self.st.developer_busy = true;
+                    if self.st.developer.projects.is_empty() && self.st.developer.widgets.is_empty() {
+                        self.dirty |= topic::VIEW;
+                    }
+                    let link = self.link.clone();
+                    util::thread("developer", move || link.send(Msg::Developer(os::developer::read())));
+                }
+            }
             Tick::Github => {
                 if !self.st.cfg.feeds.github.is_empty() {
                     jobs::github(&self.link, &self.st.cfg.feeds.github);
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
+            Tick::Limits | Tick::Agents if self.game => {}
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
@@ -689,8 +709,8 @@ impl App {
                 self.dirty |= topic::APPS | topic::PILL;
             }
             Tick::Update => {
-                if self.st.cfg.general.updates && !self.st.update.busy() {
-                    crate::update::look(&self.link);
+                if self.st.cfg.general.updates != UpdateMode::Off {
+                    self.look_for_update(false);
                     self.after(Tick::Update, LOOK);
                 }
             }
@@ -1107,11 +1127,25 @@ impl App {
                 st.events = v;
                 self.dirty |= topic::AGENDA;
             }
+            Msg::ProjectFailed => self.say(tr("Developer"), tr("Could not open project")),
+            Msg::Developer(data) => {
+                st.developer_busy = false;
+                if self.visible && !self.game && self.shown.panel.as_ref().is_some_and(|p| p.what == What::Widget(Island::Developer)) {
+                    if st.developer != data || data.projects.is_empty() && data.widgets.is_empty() {
+                        st.developer = data;
+                        self.dirty |= topic::VIEW;
+                    }
+                    self.later(Tick::Developer, 15_000);
+                }
+            }
             Msg::Github(v) => {
                 st.github = v;
                 self.dirty |= topic::GITHUB;
             }
-            Msg::Limits(accounts, found) => {
+            Msg::Limits(accounts, found, requested) => {
+                if !requested.same_sources(&st.cfg.ai) {
+                    return;
+                }
                 if st.found.codex_since != found.codex_since {
                     // A new account's lower usage is not a reset of the previous plan.
                     self.used_up.retain(|(id, _, _), _| id != "codex");
@@ -1122,14 +1156,23 @@ impl App {
                 }
                 self.limits();
             }
-            Msg::Release(a) => self.newest(a),
+            Msg::Release(a, asked) => self.newest(a, asked),
             Msg::Fetched(v) => {
                 if st.update.busy() {
                     st.update.stage = Stage::Fetching(v);
                     self.dirty |= topic::UPDATE;
                 }
             }
-            Msg::Updated(Ok(())) => {
+            Msg::ConfirmUpdate(reply) => {
+                self.look_around();
+                let _ = reply.send(self.can_restart_for_update());
+            }
+            Msg::Updated(Ok(false)) => {
+                st.update.stage = Stage::Rest;
+                self.auto_pending = st.cfg.general.updates == UpdateMode::Automatic;
+                self.dirty |= topic::UPDATE;
+            }
+            Msg::Updated(Ok(true)) => {
                 st.update.stage = Stage::Ready;
                 self.dirty |= topic::UPDATE;
                 self.keep_timer();
@@ -1143,7 +1186,7 @@ impl App {
                 self.dirty |= topic::UPDATE;
             }
             Msg::Agents(now) => {
-                if now != st.agents {
+                if st.cfg.alerts.agents != Agents::Off && now != st.agents {
                     self.agents(now);
                 }
             }
@@ -1443,6 +1486,11 @@ impl App {
         }
     }
 
+    fn known_game(&self, front: isize) -> bool {
+        let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
+        exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe)
+    }
+
     /// Step aside on screens where something covers everything; respect the Start and switcher preferences in games.
     pub fn look_around(&mut self) {
         let foreground = wins::foreground();
@@ -1451,7 +1499,7 @@ impl App {
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
-            let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
+            let reaches = |w: &wins::Win| !w.minimized && self.st.cfg.bar.edges().iter().any(|e| wins::reaches(w.hwnd, s.m.id, s.area(*e)));
             if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
                 self.reached.push(s.m.id);
             }
@@ -1461,11 +1509,7 @@ impl App {
                 covered.push(s.m.id);
             }
         }
-        let front_is_game = !covered.is_empty() && {
-            let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
-            let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
-            wins::fullscreen(front).is_some() && known || wins::game_running()
-        };
+        let front_is_game = !covered.is_empty() && (wins::fullscreen(front).is_some() && self.known_game(front) || wins::game_running());
         let front_is_shell_overlay = self.game && !front_is_game && wins::shell_overlay(front);
         let game = step_aside_game(self.st.cfg.games.step_aside, self.game, !covered.is_empty(), front_is_game, front_is_shell_overlay);
         if game != self.game {
@@ -1475,6 +1519,8 @@ impl App {
                 self.take_keys();
             } else {
                 self.take_over();
+                self.after(Tick::Limits, 0);
+                self.after(Tick::Agents, 0);
             }
             for s in &self.screens {
                 s.vanish(game);
@@ -1492,6 +1538,9 @@ impl App {
             }
         }
         self.covered = covered;
+        if self.auto_pending && self.can_restart_for_update() {
+            self.fetch_update(true);
+        }
         // The settings stay open next to other windows, but not on top of a video.
         if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
@@ -1556,7 +1605,10 @@ impl App {
     /// How far the pointer is from the edge the bar is at, if it is on that screen.
     pub fn depth(&self, s: &Overlay) -> Option<i32> {
         let (x, y) = self.pointer();
-        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
+        if util::monitor_at(x, y) != s.m.id {
+            return None;
+        }
+        self.st.cfg.bar.edges().iter().map(|edge| if *edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y }).min()
     }
     /// Where along the bar the pointer is, if it is on that screen.
     fn along(&self, s: &Overlay) -> Option<f32> {
@@ -1723,7 +1775,7 @@ impl App {
                     _ => {}
                 }
             }
-            What::Update if self.st.update.release.is_none() => self.look_for_update(),
+            What::Update if self.st.update.release.is_none() => self.look_for_update(true),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {
@@ -1836,7 +1888,7 @@ impl App {
         self.dirty |= topic::NOTES;
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        self.game || self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -2029,7 +2081,9 @@ impl App {
             let _ = store::save(&crate::update::memory_file(), &self.memory);
         }
         // Whoever has just updated may ask at once what is new. Otherwise there is no hurry, and maybe no network yet.
-        self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
+        if self.st.cfg.general.updates != UpdateMode::Off {
+            self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
+        }
         // By then the old copy has seen that this one is well.
         self.after(Tick::Clean, 40_000);
         let own = own.to_string();
@@ -2047,33 +2101,56 @@ impl App {
             t.until += Duration::from_secs(6);
         }
     }
-    pub fn look_for_update(&mut self) {
-        if !self.st.update.busy() {
-            self.st.update.stage = Stage::Looking;
+    fn can_restart_for_update(&self) -> bool {
+        self.st.cfg.general.updates == UpdateMode::Automatic && !self.quit && !self.game && self.covered.is_empty() && !wins::game_running() && !self.known_game(wins::foreground())
+    }
+    pub fn fetch_update(&mut self, automatic: bool) {
+        if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
+            self.auto_pending = false;
+            self.st.update.stage = Stage::Fetching(0.0);
             self.dirty |= topic::UPDATE;
-            crate::update::look(&self.link);
+            crate::update::fetch(&self.link, r, self.run.trial, automatic);
         }
     }
-    fn newest(&mut self, a: Answer) {
+    pub fn look_for_update(&mut self, asked: bool) {
+        if !self.st.update.busy() && self.st.update.stage != Stage::Looking {
+            self.auto_pending = false;
+            self.st.update.stage = Stage::Looking;
+            self.dirty |= topic::UPDATE;
+            crate::update::look(&self.link, asked);
+        }
+    }
+    fn newest(&mut self, a: Answer, asked: bool) {
+        let mode = self.st.cfg.general.updates;
         let u = &mut self.st.update;
-        if u.busy() {
+        if u.stage != Stage::Looking {
             return;
         }
-        let asked = u.stage == Stage::Looking;
         u.stage = Stage::Rest;
+        self.dirty |= topic::UPDATE;
+        if mode == UpdateMode::Off && !asked {
+            return;
+        }
         match a {
             Answer::Newest(r) => (u.release, u.looked) = (Some(r), Some(util::local_now())),
-            Answer::Nothing => u.looked = Some(util::local_now()),
+            Answer::Nothing => (u.release, u.looked) = (None, Some(util::local_now())),
             Answer::Silence => {
                 if asked {
                     u.stage = Stage::Failed(tr("GitHub does not answer").into());
                 }
-                self.later(Tick::Update, 30 * 60_000);
+                if mode != UpdateMode::Off {
+                    self.later(Tick::Update, 30 * 60_000);
+                }
+                return;
             }
         }
-        self.dirty |= topic::UPDATE;
-        // Told once for each version, and not while somebody wants quiet. A later look tells it then.
         let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
+        if self.memory.auto_install(mode, v) {
+            self.auto_pending = true;
+            self.after(Tick::Look, 0);
+            return;
+        }
+        // Told once for each version, and not while somebody wants quiet. A later look tells it then.
         let looking = asked || matches!(self.panel(), Some(What::Update));
         if (looking || !self.quiet() && !self.game) && self.memory.tell(v) {
             let _ = store::save(&crate::update::memory_file(), &self.memory);
@@ -2124,7 +2201,7 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
+        if was.general.size != now.general.size || was.bar.edges() != now.bar.edges() || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.
@@ -2160,11 +2237,20 @@ impl App {
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
         }
-        if was.ai != now.ai {
+        if !was.ai.same_sources(&now.ai) {
+            self.st.accounts.clear();
+            self.used_up.clear();
+            self.dirty |= topic::LIMITS;
+            self.after(Tick::Limits, 0);
+        } else if !was.bar.order.contains(&Island::Ai) && now.bar.order.contains(&Island::Ai) {
             self.after(Tick::Limits, 0);
         }
-        if now.general.updates && !was.general.updates {
-            self.look_for_update();
+        if now.general.updates != was.general.updates {
+            self.auto_pending = false;
+            self.cancel(Tick::Update);
+            if now.general.updates != UpdateMode::Off {
+                self.after(Tick::Update, 0);
+            }
         }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();

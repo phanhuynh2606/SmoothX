@@ -13,6 +13,15 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 
 ## What it does
 
+**Profiles** in *Settings → General* remember your layout and appearance. Pick *Developer* for a top row with
+widgets and a bottom app dock. *Gaming* starts with quieter notifications, solid panels and calmer motion.
+You can also switch on *Dual Bar* and change the corner radius in *Settings → Bar*, or try the four theme
+presets in *Appearance*. [Hướng dẫn sử dụng bằng tiếng Việt](docs/SMOOTHX-vi.md)
+
+**Developer** opens your project folders, VS Code and local sites. It can show Git changes, test a local
+port and display cards written by your own tools. The [Widget SDK and examples](docs/WIDGETS.md) use local JSON files.
+SmoothX never runs scripts from the widgets folder.
+
 **The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
 activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
 previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
@@ -48,6 +57,10 @@ of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on 
 its file is, or uninstalls it.
 
 **Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
+
+**AI dashboard** shows visible accounts, active T3 Code threads and requests awaiting a reply. Codex and Claude Code
+can supply session token totals, and Claude Code can also supply the session cost. A dash means the agent source is
+off or unavailable. Use the arrow on the pill to cycle through live activities, including the progress of an update.
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
@@ -123,9 +136,12 @@ After previewing, quit the trial with `smoothx.exe --quit`. Run `smoothx.exe` to
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
 `%LOCALAPPDATA%\SmoothX`; `config.toml` can be edited by hand. They are only deleted if you say so.
 
-**Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
-it. SmoothX is back within a second or two, with the timer still running. If the new version does not start, the old one takes its place
-again. Nothing is installed without that click, and *Settings → About* has a switch to stop looking.
+**Updates** come from [SmoothX releases](https://github.com/phanhuynh2606/SmoothX/releases). Choose a mode in *Settings → About*.
+
+- *Notify Only* is the default. Click the pill to read the release notes, then choose *Update now* to install.
+- *Off* stops background checks. You can still check manually.
+- *Automatic* checks the download and restarts SmoothX when no game or full-screen window is detected.
+  The timer carries over. If the new version fails to start, SmoothX restores the previous one and skips automatic retries of that release.
 
 ## What it costs
 
@@ -168,7 +184,7 @@ is only read while the home panel, the pill or login codes need it.
 
 ## Limits from anywhere
 
-*Settings → AI limits → Something else* takes the path of a JSON file or an `https://` address. Whatever can write this
+*Settings → AI dashboard → Something else* takes the path of a JSON file or an `https://` address. Whatever can write this
 can put a limit on the bar:
 
 ```json

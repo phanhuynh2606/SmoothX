@@ -1,4 +1,5 @@
 //! New versions: what GitHub says about the newest one, and what is remembered from one run to the next.
+use crate::config::UpdateMode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
@@ -54,7 +55,7 @@ pub struct Release {
 pub fn read(json: &str) -> Option<Release> {
     let v: Value = serde_json::from_str(json).ok()?;
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool).unwrap_or(false)) {
+    if v.get("draft")?.as_bool()? || v.get("prerelease")?.as_bool()? {
         return None;
     }
     let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == FILE)?;
@@ -124,6 +125,8 @@ pub struct Memory {
     pub told: String,
     /// One that did not start and was taken back.
     pub failed: String,
+    /// Keep the highest rollback even after its one-time notice has been shown.
+    pub blocked: String,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
@@ -135,9 +138,17 @@ impl Memory {
     pub fn begin(&mut self, own: Version) -> Option<News> {
         let was = Version::parse(&std::mem::replace(&mut self.ran, own.to_string()));
         match std::mem::take(&mut self.failed) {
-            f if !f.is_empty() => Some(News::Failed(f)),
+            f if !f.is_empty() => {
+                if Version::parse(&f) > Version::parse(&self.blocked) {
+                    self.blocked.clone_from(&f);
+                }
+                Some(News::Failed(f))
+            }
             _ => was.filter(|w| *w < own).map(|_| News::Updated),
         }
+    }
+    pub fn auto_install(&self, mode: UpdateMode, v: Version) -> bool {
+        mode == UpdateMode::Automatic && v > Version::own() && Version::parse(&self.blocked).is_none_or(|blocked| v > blocked)
     }
     /// Whether this version is still news. It is only once.
     pub fn tell(&mut self, v: Version) -> bool {
@@ -187,6 +198,8 @@ mod tests {
     /// Whatever cannot be checked, or comes from somewhere else, is not offered.
     #[test]
     fn not_a_release() {
+        assert_eq!(answer(|v| v["draft"] = true.into()), None);
+        assert_eq!(answer(|v| v["prerelease"] = Value::Null), None);
         assert_eq!(answer(|v| v["prerelease"] = true.into()), None);
         assert_eq!(answer(|v| v["assets"][0]["name"] = "smoothx-arm64.exe".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["name"] = "smooth.exe".into()), None);
@@ -201,6 +214,22 @@ mod tests {
     fn told_once() {
         let mut m = Memory::default();
         assert!(m.tell(Version(0, 3, 0)) && !m.tell(Version(0, 3, 0)) && !m.tell(Version(0, 2, 9)) && m.tell(Version(0, 3, 1)));
+    }
+    #[test]
+    fn automatic_updates_skip_rolled_back_versions_even_after_restart() {
+        let own = Version::own();
+        let next = Version(own.0 + 1, 0, 0);
+        let mut m = Memory::default();
+        assert!(!m.auto_install(UpdateMode::Off, next));
+        assert!(!m.auto_install(UpdateMode::NotifyOnly, next));
+        assert!(!m.auto_install(UpdateMode::Automatic, own));
+        assert!(m.auto_install(UpdateMode::Automatic, next));
+        m.failed = next.to_string();
+        assert_eq!(m.begin(own), Some(News::Failed(next.to_string())));
+        let mut m: Memory = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+        assert_eq!(m.begin(own), None);
+        assert!(!m.auto_install(UpdateMode::Automatic, next));
+        assert!(m.auto_install(UpdateMode::Automatic, Version(next.0, 0, 1)));
     }
     #[test]
     fn after_an_update() {

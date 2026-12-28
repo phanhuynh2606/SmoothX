@@ -202,6 +202,10 @@ impl App {
                 }
                 self.todos_changed();
             }
+            Act::CycleActivity => {
+                self.st.cycle_activity();
+                self.dirty |= topic::PILL;
+            }
             Act::Agent(id) => {
                 if self.st.toast.as_ref().is_some_and(|t| t.to == To::Thread(id.clone())) {
                     self.st.toast = None;
@@ -348,6 +352,17 @@ impl App {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
             }
+            Act::RefreshDeveloper => self.after(Tick::Developer, 0),
+            Act::Project(target) => {
+                self.expect();
+                self.close(false);
+                let link = self.link.clone();
+                util::thread("project", move || {
+                    if !smooth_platform::developer::open(target) {
+                        link.send(jobs::Msg::ProjectFailed);
+                    }
+                });
+            }
             Act::Url(u) => {
                 self.expect();
                 self.close(false);
@@ -398,14 +413,8 @@ impl App {
                 self.st.claude_ready = crate::install::claude_ready();
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
-            Act::LookForUpdate => self.look_for_update(),
-            Act::Update => {
-                if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
-                    self.st.update.stage = Stage::Fetching(0.0);
-                    self.dirty |= topic::UPDATE;
-                    crate::update::fetch(&self.link, r, self.run.trial);
-                }
-            }
+            Act::LookForUpdate => self.look_for_update(true),
+            Act::Update => self.fetch_update(false),
             Act::ColorPicker => {
                 self.close(false);
                 crate::pick::colour(&self.link);

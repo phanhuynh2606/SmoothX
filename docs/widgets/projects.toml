@@ -1,0 +1,10 @@
+# Uncomment and change the path to a local folder. Repeat for each project.
+# Use git = true only for trusted repositories.
+# [[project]]
+# name = "Storefront"
+# path = 'C:\Projects\Storefront'
+# port = 5173
+# git = true
+
+# For a custom widget, save the next line without the # as build.json next to projects.toml.
+# {"version":1,"title":"Build","value":"34 / 40","progress":85,"tone":"good"}

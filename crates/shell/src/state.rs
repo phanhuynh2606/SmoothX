@@ -125,6 +125,7 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    Radius,
     IconSize,
 }
 
@@ -177,6 +178,7 @@ pub enum Act {
     Timer(i64),
     Focus,
     TimerPause,
+    CycleActivity,
     TimerStop,
     Tab(Tab),
     /// Copy it and put it where the user was writing.
@@ -219,6 +221,8 @@ pub enum Act {
     TrayMenu(usize),
     Wallpaper(String),
     ScreenDay(i64),
+    RefreshDeveloper,
+    Project(os::developer::Open),
     Url(String),
     Reveal(String),
     Copy(String),
@@ -332,6 +336,7 @@ pub struct Shot {
 /// What the pill is showing while closed; the first that applies.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
+    Download,
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
     Volume,
@@ -396,6 +401,7 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    pub activity: Option<Pill>,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -408,6 +414,8 @@ pub struct State {
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
+    pub developer: os::developer::Dashboard,
+    pub developer_busy: bool,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
@@ -482,6 +490,7 @@ impl State {
             code: None,
             shot: None,
             volume_until: None,
+            activity: None,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -493,6 +502,8 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             github: vec![],
+            developer: Default::default(),
+            developer_busy: false,
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],
@@ -604,33 +615,47 @@ impl State {
             Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
-        } else if self.timer.is_some() {
-            Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
-            Pill::Media
-        } else if let Some((start, title)) = self.next_event() {
-            Pill::Next(start, title.into())
-        } else if !self.busy_agents().is_empty() {
-            Pill::Agents
-        } else if self.track.is_some() {
-            Pill::Media
         } else {
-            Pill::Idle
+            let mut live = self.activities();
+            let first = live.next().unwrap_or(Pill::Idle);
+            self.activity.as_ref().and_then(|chosen| live.find(|p| p == chosen)).unwrap_or(first)
+        }
+    }
+    pub fn activities(&self) -> impl Iterator<Item = Pill> {
+        let playing = self.track.as_ref().is_some_and(|t| t.playing);
+        [
+            matches!(self.update.stage, Stage::Fetching(_)).then_some(Pill::Download),
+            self.timer.is_some().then_some(Pill::Timer),
+            playing.then_some(Pill::Media),
+            self.next_event().map(|(start, title)| Pill::Next(start, title.into())),
+            self.active_agents().next().map(|_| Pill::Agents),
+            (!playing && self.track.is_some()).then_some(Pill::Media),
+        ]
+        .into_iter()
+        .flatten()
+    }
+    pub fn cycle_activity(&mut self) {
+        let shown = self.pill();
+        let mut live = self.activities();
+        if live.any(|p| p == shown) {
+            self.activity = live.next();
         }
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.name.starts_with("T3 Code"))
     }
-    /// The agents that wait for the user, or else those at work, if that is of interest.
-    pub fn busy_agents(&self) -> Vec<&Agent> {
+    /// Show requests first. Disabled sources must stay hidden even if a read was in flight.
+    pub fn active_agents(&self) -> impl Iterator<Item = &Agent> {
+        let mode = self.cfg.alerts.agents;
         let all = || self.agents.iter().flatten();
-        let waiting: Vec<_> = all().filter(|a| a.phase.waits()).collect();
-        if waiting.is_empty() && self.cfg.alerts.agents == Agents::All {
-            all().filter(|a| a.phase == Phase::Working).collect()
-        } else {
-            waiting
-        }
+        all().filter(move |a| mode != Agents::Off && a.phase.waits()).chain(all().filter(move |a| mode == Agents::All && a.phase == Phase::Working))
+    }
+    /// The pill summarises just one group at a time.
+    pub fn busy_agents(&self) -> Vec<&Agent> {
+        let mut active = self.active_agents().peekable();
+        let waits = active.peek().is_some_and(|a| a.phase.waits());
+        active.take_while(|a| a.phase.waits() == waits).collect()
     }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
@@ -697,6 +722,33 @@ mod tests {
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
+    }
+    #[test]
+    fn dashboard_respects_agent_visibility_and_pill_prioritises_requests() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.agents = Some([Phase::Working, Phase::Done, Phase::Approval].map(|phase| Agent { id: String::new(), title: String::new(), project: String::new(), run: String::new(), phase }).into());
+        assert_eq!(st.active_agents().count(), 0);
+        st.cfg.alerts.agents = Agents::Needed;
+        assert_eq!(st.active_agents().count(), 1);
+        st.cfg.alerts.agents = Agents::All;
+        assert_eq!(st.active_agents().map(|a| a.phase).collect::<Vec<_>>(), [Phase::Approval, Phase::Working]);
+        assert_eq!(st.busy_agents().len(), 1);
+    }
+    #[test]
+    fn cycles_live_activities_but_transient_controls_still_take_priority() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.update.stage = Stage::Fetching(0.3);
+        st.timer = Some(Timer { total: 60, ends: Instant::now() + Duration::from_secs(60), focus: true, paused: None });
+        assert_eq!(st.pill(), Pill::Download);
+        st.cycle_activity();
+        assert_eq!(st.pill(), Pill::Timer);
+        st.volume_until = Some(Instant::now() + Duration::from_secs(5));
+        assert_eq!(st.pill(), Pill::Volume);
+        st.volume_until = None;
+        st.cycle_activity();
+        assert_eq!(st.pill(), Pill::Download);
+        st.update.stage = Stage::Rest;
+        assert_eq!(st.pill(), Pill::Timer);
     }
     #[test]
     fn the_pill_shows_events_of_your_own() {

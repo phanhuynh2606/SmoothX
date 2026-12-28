@@ -71,7 +71,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
     let sh = ui.p.shared();
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
-        let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
+        let s = ui.spot(a, &whole.0, st.cfg.bar.island_radius(a.h), whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
@@ -122,8 +122,10 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                     },
                 )
             }
+            Pill::Download => (tr("Fetching the new version").into(), Act::Open(What::Update)),
             Pill::Agents => match st.busy_agents()[..] {
                 [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
+                _ if st.cfg.bar.order.contains(&Island::Ai) => (tr("AI dashboard").into(), Act::Open(What::Widget(Island::Ai))),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
@@ -135,8 +137,9 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Cpu => w("Processor"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
-        Island::Ai => w("AI limits"),
+        Island::Ai => w("AI dashboard"),
         Island::Github => w("GitHub"),
+        Island::Developer => w("Developer"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
@@ -406,6 +409,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.text(tr("AI limits"), 12.5, 400, c.dim);
             }
         }
+        Island::Developer => {
+            f.icon(g::CODE, 16.0, c.accent);
+            f.gap(7.0);
+            f.text(tr("Developer"), 12.5, 600, c.text);
+        }
         Island::Github => {
             let today = st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);
             f.icon(g::CODE, 14.0, c.dim);
@@ -554,7 +562,22 @@ pub fn shot_place(st: &State) -> Option<Rect> {
 
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
-    match st.pill() {
+    let shown = st.pill();
+    let live = matches!(shown, Pill::Download | Pill::Timer | Pill::Media | Pill::Next(..) | Pill::Agents);
+    match shown {
+        Pill::Download => {
+            let Stage::Fetching(v) = st.update.stage else { return };
+            f.gap(10.0);
+            f.add(28.0, |ui, r| {
+                ui.p.ring(r.cx(), r.cy(), 12.0, 3.0, v, c.accent, c.track);
+                ui.p.icon(g::DOWNLOAD, r, 11.0, c.dim);
+            });
+            f.gap(10.0);
+            f.text(smooth_core::APP, 13.0, 600, c.text);
+            f.gap(8.0);
+            f.sized(&percent(v), "100%", 13.0, 600, c.accent);
+            f.gap(12.0);
+        }
         Pill::Idle => {
             f.gap(18.0);
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
@@ -729,6 +752,14 @@ fn pill(f: &mut Flow, st: &State) {
             f.text(&if min > 0 { tr("in {}").replace("{}", &format!("{min} {}", tr("min"))) } else { tr("now").to_string() }, 12.5, 400, c.dim);
             f.gap(18.0);
         }
+    }
+    if live && st.activities().nth(1).is_some() {
+        f.add(30.0, |ui, r| {
+            let r = r.center(30.0, 30.0);
+            ui.p.fill(r, 15.0, c.track);
+            ui.icon_button(r, g::RIGHT, tr("Next activity"), Act::CycleActivity).tip = Some(tr("Next activity").into());
+        });
+        f.gap(8.0);
     }
 }
 

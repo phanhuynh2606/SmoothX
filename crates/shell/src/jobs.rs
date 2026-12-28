@@ -55,12 +55,16 @@ pub enum Msg {
     Towns(Vec<Town>),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
-    Limits(Vec<Plan>, Found),
-    Release(crate::update::Answer),
+    Developer(os::developer::Dashboard),
+    ProjectFailed,
+    Limits(Vec<Plan>, Found, smooth_core::config::Ai),
+    Release(crate::update::Answer, bool),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
-    /// It is in place, or what went wrong.
-    Updated(Result<(), String>),
+    /// Ask again just before replacing the running copy.
+    ConfirmUpdate(Sender<bool>),
+    /// True if installed, false if deferred, or what went wrong.
+    Updated(Result<bool, String>),
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
@@ -448,7 +452,7 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         });
         // A slow custom source may have kept this worker alive across an account switch.
         if home.as_ref().and_then(|p| age(&p.join("auth.json"))) == codex_since {
-            link.send(Msg::Limits(all, found));
+            link.send(Msg::Limits(all, found, cfg));
         }
     });
 }
