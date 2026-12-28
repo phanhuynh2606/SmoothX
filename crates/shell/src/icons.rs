@@ -14,6 +14,9 @@ pub const BIG: &str = "big:";
 
 /// Slow; runs on a worker thread. `window` is one of the app's, if it has any.
 pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
+    if let Some(p) = key.strip_prefix("custom:") {
+        return image::load(p, SIZE.load(Relaxed).max(96) as u32).ok().filter(|p| p.bgra.as_chunks::<4>().0.iter().any(|x| x[3] != 0));
+    }
     if let Some(p) = key.strip_prefix("preview:") {
         return apps::preview(p, 256);
     }

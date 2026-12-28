@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, Bar, Count, Detail, DiskShows, DockEdge, Indicator, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -13,7 +13,34 @@ use smooth_core::{rect, Rect};
 
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
-pub const SLOT: f32 = 42.0;
+/// Keep the centres fixed during magnification. Even at peak scale each icon
+/// stays within its own slot, so drag, accessibility and clicks agree.
+pub struct Dock {
+    pub slot: f32,
+    pub thickness: f32,
+    pub padding: f32,
+    pub margin: f32,
+    pub scale: f32,
+    pub button: f32,
+}
+impl Dock {
+    pub fn new(b: &Bar, ctx: Ctx) -> Self {
+        let icon = b.icon_size;
+        let padding = (icon * 0.18).round().max(5.0);
+        let margin = (icon * 0.25).round().max(8.0);
+        let thickness = (icon + 14.0).max(H);
+        let button = (icon + 12.0).clamp(42.0, if b.vertical() && ctx.h < 420.0 { 42.0 } else { 56.0 });
+        let scale = if b.magnify { b.magnify_scale } else { 1.0 };
+        let slot = (icon * scale + 4.0).ceil().max(42.0);
+        // On short screens leave a route to Start, overflow and the bin.
+        let available = if b.vertical() { ctx.h - 144.0 } else { ctx.w - 64.0 };
+        let slot = slot.min(((available - 2.0 * padding - button * (1 + b.recycle_bin as u8) as f32) / 2.0).floor().max(icon + 2.0));
+        Self { slot, thickness, padding, margin, scale: scale.min((slot - 2.0) / icon), button }
+    }
+    pub fn fixed(&self, b: &Bar) -> f32 {
+        self.padding * 2.0 + self.slot + self.button * b.recycle_bin as u8 as f32
+    }
+}
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -91,6 +118,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         };
     }
     let x = if notch { ((ui.p.area().w - size(st, sh, ctx, i).0) * 0.5).max(0.0) } else { 0.0 };
+    let h = if i == Island::Apps && st.cfg.bar.vertical() { ui.p.area().w } else { h };
     let c = if notch { ui.c } else { c };
     island(&mut Flow { ui: Some(ui), sh, c, x, h }, st, ctx, i);
 }
@@ -478,10 +506,16 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
 
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
-    let icon = st.cfg.bar.icon_size;
-    f.gap(5.0);
-    f.add(SLOT, |ui, r| {
-        let a = r.center(36.0, 32.0);
+    let b = &st.cfg.bar;
+    let d = Dock::new(b, ctx);
+    let icon = b.icon_size;
+    let orient = |r: Rect| if b.vertical() { rect(r.y, r.x, r.h, r.w) } else { r };
+    let divider = |ui: &mut Ui, r: Rect| {
+        ui.p.fill(orient(rect(r.x - 0.5, r.h * 0.21, 1.0, r.h * 0.58)), 0.5, c.faint.alpha(0.55));
+    };
+    f.gap(d.padding);
+    f.add(d.slot, |ui, r| {
+        let a = orient(r);
         ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
         let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
         s.alt = Act::Open(What::Menu(Menu::Power));
@@ -489,51 +523,66 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     });
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
+    let mut last = None;
     for t in &tasks[..n] {
-        f.add(SLOT, |ui, r| {
+        let group = (t.pinned, !t.pinned && t.windows.is_empty());
+        f.add(d.slot, |ui, r| {
+            if last.is_some_and(|prev| prev != group) {
+                divider(ui, r);
+            }
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
-            let alert = st.alert(t);
+            let alert = b.attention && st.alert(t);
             let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
-            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
+            let s = ui.spot(orient(r), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
             s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
             s.tip = Some(name.clone());
-            s.drag = Some(t.id.clone());
-            s.pic = s.drag.clone();
-            let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
-            let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
-            let draw = match ui.st.icon(key) {
+            s.drag = (!group.1).then(|| t.id.clone());
+            s.pic = Some(t.id.clone());
+            let reverse = b.dock_edge == DockEdge::Left;
+            let icon = orient(r.center(icon, icon).offset(0.0, if reverse { 1.0 } else { -1.0 }));
+            let draw = match ui.st.app_icon(&t.id) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
-            if !t.windows.is_empty() {
-                let w = if on {
-                    16.0
-                } else if t.windows.len() > 1 {
-                    9.0
-                } else {
-                    4.0
+            if !t.windows.is_empty() && (alert || b.indicator != Indicator::Hidden) {
+                let w = match b.indicator {
+                    Indicator::Pill => 14.0,
+                    Indicator::Auto if on => 16.0,
+                    Indicator::Auto if t.windows.len() > 1 => 9.0,
+                    _ => 4.0,
                 };
                 let col = if alert {
                     c.warn
                 } else if on {
-                    c.accent
+                    Color::parse(&b.active_color).unwrap_or(c.accent)
                 } else {
                     c.faint
                 };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
+                let y = if reverse { 2.6 } else { r.bottom() - 6.0 };
+                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: orient(rect(r.cx() - w / 2.0, y, w, 3.4)), draw: Drawn::Dot(col), magnify: false });
             }
         });
+        last = Some(group);
     }
     if n < tasks.len() {
-        f.add(SLOT, |ui, r| {
-            let alert = tasks[n..].iter().any(|t| st.alert(t));
-            ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+        f.add(d.button.min(d.slot), |ui, r| {
+            let alert = b.attention && tasks[n..].iter().any(|t| st.alert(t));
+            ui.p.icon(g::MORE, orient(r), 16.0, if alert { c.warn } else { c.dim });
+            ui.spot(orient(r), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
-    f.gap(5.0);
+    if b.recycle_bin {
+        f.add(d.button, |ui, r| {
+            divider(ui, r);
+            ui.p.icon(g::DELETE, orient(r), icon.min(30.0), c.text);
+            let s = ui.spot(orient(r), tr("Recycle Bin"), 11.0, Act::RecycleBin);
+            s.tip = Some(tr("Recycle Bin").into());
+            s.alt = Act::Open(What::Menu(Menu::Bar));
+        });
+    }
+    f.gap(d.padding);
 }
 
 /// What an agent is up to.

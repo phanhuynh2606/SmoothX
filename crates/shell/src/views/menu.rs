@@ -33,6 +33,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
     match m {
+        Menu::Icon(id) => vec![
+            i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())),
+            i(g::PICTURE, tr("Monochrome"), Act::Monochrome(id.clone())),
+            i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())),
+        ],
         Menu::App(id) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
             let windows = st.windows_on(id, monitor).len();
@@ -54,7 +59,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v.push(None);
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
-            v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
+            v.push(i(g::PICTURE, tr("Change icon…"), Act::Open(What::Menu(Menu::Icon(id.clone())))));
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
             if open {
                 v.push(None);

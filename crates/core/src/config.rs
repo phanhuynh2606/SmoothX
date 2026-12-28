@@ -16,6 +16,8 @@ macro_rules! choice {
 }
 
 choice!(Edge { Bottom, Top });
+choice!(DockEdge { Bottom, Left, Right });
+choice!(Indicator { Auto, Dot, Pill, Hidden });
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -226,6 +228,19 @@ pub struct Bar {
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
+    pub dock_edge: DockEdge,
+    /// Unset inherits the original bar policy.
+    pub dock_hide: Option<Hide>,
+    pub dock_reserve_space: Option<bool>,
+    pub reveal_delay_ms: u16,
+    pub magnify_scale: f32,
+    pub magnify_range: u8,
+    pub show_recent: bool,
+    pub recent: Vec<String>,
+    pub indicator: Indicator,
+    pub active_color: String,
+    pub attention: bool,
+    pub recycle_bin: bool,
     pub magnify: bool,
     /// None follows the motion style as in 0.6.0.
     pub launch_bounce: Option<bool>,
@@ -258,11 +273,52 @@ impl Bar {
 impl Bar {
     pub const RADIUS_MAX: f32 = 24.0;
     pub const ICON_SIZE_MIN: f32 = 16.0;
-    pub const ICON_SIZE_MAX: f32 = 32.0;
+    pub const ICON_SIZE_MAX: f32 = 80.0;
+    pub const MAX_DELAY: u16 = 1500;
+    pub const MONO: &'static str = "monochrome";
+
+    pub fn vertical(&self) -> bool {
+        self.dock_edge != DockEdge::Bottom
+    }
+    pub fn dock(&self, edge: Edge) -> bool {
+        self.dual_bar() && edge == Edge::Bottom
+    }
+    pub fn hiding(&self, edge: Edge) -> Hide {
+        if self.dock(edge) {
+            self.dock_hide.unwrap_or(self.hide)
+        } else {
+            self.hide
+        }
+    }
+    pub fn reserves(&self, edge: Edge) -> bool {
+        self.hiding(edge) == Hide::Never && if self.dock(edge) { self.dock_reserve_space.unwrap_or(self.reserve_space) } else { self.reserve_space }
+    }
+    pub fn remember_closed(&mut self, before: &[crate::tasks::Task], now: &[crate::tasks::Task]) -> bool {
+        if !self.show_recent {
+            return false;
+        }
+        let old = self.recent.clone();
+        for t in before.iter().rev().filter(|t| !t.windows.is_empty() && !t.pinned) {
+            if !now.iter().any(|a| a.id == t.id) && !self.hidden_apps.contains(&t.id) {
+                self.recent.insert(0, t.id.clone());
+            }
+        }
+        self.recent.retain(|id| !now.iter().any(|a| &a.id == id) && !self.hidden_apps.contains(id));
+        self.trim_recent();
+        old != self.recent
+    }
+    fn trim_recent(&mut self) {
+        if !self.show_recent {
+            self.recent.clear();
+        }
+        let mut seen = std::collections::HashSet::new();
+        self.recent.retain(|id| !id.trim().is_empty() && seen.insert(id.clone()));
+        self.recent.truncate(5);
+    }
 
     // Presets overlay the profile's layout so returning to SmoothX restores it.
     pub fn dual_bar(&self) -> bool {
-        self.dual || self.menu_bar()
+        self.dual || self.menu_bar() || self.vertical()
     }
 
     pub fn menu_bar(&self) -> bool {
@@ -521,6 +577,18 @@ impl Default for Bar {
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
+            dock_edge: DockEdge::Bottom,
+            dock_hide: None,
+            dock_reserve_space: None,
+            reveal_delay_ms: 30,
+            magnify_scale: 1.4,
+            magnify_range: 2,
+            show_recent: false,
+            recent: vec![],
+            indicator: Indicator::Auto,
+            active_color: String::new(),
+            attention: true,
+            recycle_bin: false,
             magnify: true,
             launch_bounce: None,
             middle_click_closes: false,
@@ -644,6 +712,14 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        let b = &mut self.bar;
+        b.reveal_delay_ms = b.reveal_delay_ms.min(Bar::MAX_DELAY);
+        b.magnify_scale = if b.magnify_scale.is_finite() { b.magnify_scale.clamp(1.0, 2.0) } else { 1.4 };
+        b.magnify_range = b.magnify_range.clamp(1, 5);
+        if Color::parse(&b.active_color).is_none() {
+            b.active_color.clear();
+        }
+        b.trim_recent();
         let m = &mut self.menu;
         m.thickness = m.thickness.clamp(32, 52);
         m.margin = m.margin.map(|v| v.min(120));

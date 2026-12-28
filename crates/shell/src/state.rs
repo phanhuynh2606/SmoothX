@@ -59,6 +59,7 @@ pub enum Quick {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
+    Icon(String),
     App(String),
     StartApp(String),
     /// Asks first: many uninstallers do not.
@@ -142,6 +143,9 @@ pub enum Slide {
     Curve,
     Blur,
     IconSize,
+    MagnifyScale,
+    MagnifyRange,
+    RevealDelay,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +185,8 @@ pub enum Act {
     StartPin(String, bool),
     Uninstall(String),
     HideApp(String),
+    RecycleBin,
+    Monochrome(String),
     ChooseIcon(String),
     ResetIcon(String),
     CloseApp(String),
@@ -583,6 +589,29 @@ impl State {
         self.clips.iter().position(|id| !kept(id)).filter(|_| self.draft(Field::Clips).trim().is_empty()).unwrap_or(0)
     }
     /// The picture for an app or file, or nothing yet; a missing one is asked for.
+    pub fn app_icon(&self, id: &str) -> Option<Rc<Bitmap>> {
+        let original = self.icon(id);
+        let Some(path) = self.cfg.bar.icons.get(id) else {
+            return original;
+        };
+        if path != Bar::MONO {
+            return self.icon(&format!("custom:{path}")).or(original);
+        }
+        let src = original?;
+        let key = format!("mono:{id}");
+        self.icons
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| {
+                let mut data = src.bgra.clone();
+                for p in data.as_chunks_mut::<4>().0 {
+                    let gray = ((p[0] as u32 * 29 + p[1] as u32 * 150 + p[2] as u32 * 77) >> 8) as u8;
+                    p[..3].fill(gray);
+                }
+                Some(Bitmap::new(src.w, src.h, data))
+            })
+            .clone()
+    }
     pub fn icon(&self, key: &str) -> Option<Rc<Bitmap>> {
         let icons = self.icons.borrow();
         match icons.get(key) {
@@ -619,10 +648,18 @@ impl State {
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
-        if !self.own_only(monitor) {
-            return self.tasks.clone();
+        let mut tasks =
+            if self.own_only(monitor) { smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor)) } else { self.tasks.clone() };
+        tasks.sort_by_key(|t| !t.pinned);
+        let b = &self.cfg.bar;
+        if b.show_recent && (!self.own_only(monitor) || monitor == self.main) {
+            for id in &b.recent {
+                if !b.hidden_apps.contains(id) && !self.tasks.iter().any(|t| t.id == *id) && !self.pins().contains(id) {
+                    tasks.push(Task { id: id.clone(), ..Default::default() });
+                }
+            }
         }
-        smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor))
+        tasks
     }
     /// The windows an app button of that screen stands for, front to back. If they are all elsewhere, those.
     pub fn windows_on(&self, id: &str, monitor: isize) -> Vec<&os::wins::Win> {
@@ -746,6 +783,46 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
+    #[test]
+    fn closed_apps_never_duplicate_live_or_pinned_apps() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let task = |id: &str, pinned| Task { id: id.into(), pinned, windows: vec![1] };
+        st.tasks = vec![task("live", false), task("pin", true)];
+        let b = &mut st.cfg.bar;
+        b.show_recent = true;
+        b.recent = vec!["pin".into(), "live".into(), "closed".into()];
+        assert!(b.remember_closed(&[task("closed", false), task("pin", true)], &st.tasks));
+        assert_eq!(b.recent, ["closed"]);
+        let ids = |st: &State| st.tasks_on(1).into_iter().map(|t| t.id).collect::<Vec<_>>();
+        assert_eq!(ids(&st), ["pin", "live", "closed"]);
+        st.tasks.push(task("closed", false));
+        assert!(st.cfg.bar.remember_closed(&[], &st.tasks));
+        assert!(st.cfg.bar.recent.is_empty());
+        assert_eq!(ids(&st), ["pin", "live", "closed"]);
+    }
+    #[test]
+    fn missing_and_corrupt_icons_fall_back_and_monochrome_reverts() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let system = Bitmap::new(1, 1, vec![20, 60, 110, 128]);
+        st.icons.borrow_mut().insert("app".into(), Some(system.clone()));
+        let p = std::env::temp_dir().join(format!("smooth-icon-{}.png", std::process::id()));
+        let key = format!("custom:{}", p.display());
+        st.cfg.bar.icons.insert("app".into(), p.display().to_string());
+        for corrupt in [false, true] {
+            if corrupt {
+                std::fs::write(&p, b"invalid").unwrap();
+            }
+            assert!(crate::icons::load(&key, None).is_none());
+            st.icons.borrow_mut().insert(key.clone(), None);
+            assert!(Rc::ptr_eq(&system, &st.app_icon("app").unwrap()));
+        }
+        std::fs::remove_file(p).unwrap();
+        st.cfg.bar.icons.insert("app".into(), Bar::MONO.into());
+        let gray = st.app_icon("app").unwrap();
+        assert_eq!(gray.bgra, [70, 70, 70, 128]);
+        st.cfg.bar.icons.remove("app");
+        assert!(Rc::ptr_eq(&system, &st.app_icon("app").unwrap()));
+    }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });

@@ -181,7 +181,10 @@ pub(super) fn draw(ui: &mut Ui) {
                     };
                     ui.p.icon(glyph, rect(r.x, 0.0, 32.0, r.h), 15.0, c.dim);
                     if r.w > 76.0 {
-                        ui.text(&bar::detail(st, i), rect(r.x + 32.0, 0.0, r.w - 36.0, r.h), 12.5, 500, c.text);
+                        let detail = bar::detail(st, i);
+                        if ui.p.measure(&detail, 12.5, 500) <= r.w - 36.0 {
+                            ui.text(&detail, rect(r.x + 32.0, 0.0, r.w - 36.0, r.h), 12.5, 500, c.text);
+                        }
                     }
                     (super::settings::island_name(i).into(), Act::Toggle(What::Widget(i)))
                 } else {

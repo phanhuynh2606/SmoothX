@@ -40,8 +40,6 @@ fn strip(i: i32, total: f32, k: f32) -> (f32, f32) {
 fn tile(k: f32) -> f32 {
     (TILE * k).round() / k
 }
-/// How much an icon grows right under the pointer.
-const GROWTH: f32 = 1.4;
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
@@ -462,7 +460,7 @@ impl Page {
             let was = old.remove(&s.key);
             let fresh = was.is_none();
             let mut live = was.unwrap_or(Live { sprite: s.clone(), pic: None, dot: None });
-            let q = r.h / 2.0;
+            let q = r.w.min(r.h) / 2.0;
             match &s.draw {
                 Drawn::Dot(col) => {
                     if live.dot.is_none() {
@@ -502,13 +500,20 @@ impl Page {
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
-                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
-                        if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
+                        let b = &cx.st.cfg.bar;
+                        let (x, y) = match b.dock_edge {
+                            smooth_core::config::DockEdge::Left => (0.0, r.h / 2.0),
+                            smooth_core::config::DockEdge::Right => (r.w, r.h / 2.0),
+                            _ => (r.w / 2.0, self.ground(cx, r.h)),
+                        };
+                        holder.SetCenterPoint(Vector3 { X: x, Y: y, Z: 0.0 })?;
+                        if b.magnify && !cx.motion.reduced {
+                            let dock = crate::views::bar::Dock::new(b, cx.ctx);
+                            cx.lens.attach(&holder.cast()?, dock.slot * (b.magnify_range as f32 + 0.2) * k, dock.scale, b.vertical())?;
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
-                        glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
+                        glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh && self.held.is_some()))?;
                     }
                     if fresh && !first {
                         fade(holder, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
@@ -536,9 +541,11 @@ impl Page {
         Ok(())
     }
     /// Put a held sprite under the pointer.
-    pub fn carry(&self, key: &str, x: f32, k: f32) -> Result<()> {
+    pub fn carry(&self, key: &str, x: f32, k: f32, vertical: bool) -> Result<()> {
         if let Some((l, s)) = self.sprites.get(key).and_then(|l| Some((l.pic.as_ref()?, &l.sprite))) {
-            glide(&l.0, ((x - s.r.w / 2.0) * k).round(), (s.r.y * k).round(), None)?;
+            let at = x - s.r.w / 2.0;
+            let (x, y) = if vertical { (s.r.x, at) } else { (at, s.r.y) };
+            glide(&l.0, (x * k).round(), (y * k).round(), None)?;
         }
         Ok(())
     }

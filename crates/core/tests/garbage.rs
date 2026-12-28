@@ -167,6 +167,59 @@ radius = 9.0
 }
 
 #[test]
+fn dock_values_are_independent_and_bounded() {
+    use config::{Bar, Config, DockEdge, Edge, Hide, Indicator};
+    let legacy = "[bar]\ndual=true\nhide='covered'\nreserve_space=false\norder=['notes','status','pill','apps']\nhide_idle_pill=true\n";
+    let old = Config::parse(legacy);
+    assert_eq!((old.bar.dock_edge, old.bar.icon_size, old.bar.hiding(Edge::Bottom)), (DockEdge::Bottom, 26.0, Hide::Covered));
+    assert!(!old.bar.reserves(Edge::Bottom));
+    for bad in [
+        "dock_edge='top'",
+        "dock_hide=3",
+        "dock_reserve_space=[]",
+        "reveal_delay_ms=-1",
+        "magnify_scale=nan",
+        "magnify_range=-1",
+        "indicator='star'",
+        "attention=2",
+        "active_color='bad'",
+        "recycle_bin='on'",
+        "show_recent=7",
+        "recent=[7]",
+        "icons={bad=9}",
+    ] {
+        assert_eq!(Config::parse(&format!("{legacy}{bad}")), old, "{bad}");
+    }
+    let c = Config::parse(&format!(
+        "{legacy}{}",
+        r##"
+dock_edge="right"
+dock_hide="never"
+dock_reserve_space=true
+reveal_delay_ms=65000
+icon_size=999.0
+magnify_scale=3.0
+magnify_range=50
+indicator="pill"
+attention=false
+active_color="#cc5588"
+recycle_bin=true
+show_recent=true
+recent=["a","a","","b","c","d","e","f"]
+icons={app="monochrome"}
+"##
+    ));
+    let b = &c.bar;
+    assert!(b.reserves(Edge::Bottom) && !b.reserves(Edge::Top));
+    assert_eq!((b.reveal_delay_ms, b.icon_size, b.magnify_scale, b.magnify_range), (Bar::MAX_DELAY, 80.0, 2.0, 5));
+    assert_eq!(b.recent, ["a", "b", "c", "d", "e"]);
+    assert_eq!(b.indicator, Indicator::Pill);
+    assert!(b.recycle_bin && !b.attention && b.hide_idle_pill);
+    assert_eq!(b.icons["app"], Bar::MONO);
+    assert_eq!(Config::parse(&toml::to_string(&c).unwrap()), c);
+}
+
+#[test]
 fn typed_text() {
     let today = Date::new(2026, 12, 24);
     feed(&["Dentist at 3 pm tomorrow", "Dentysta jutro o 15:30", "Obiad w czwartek 12.00", "1h 30m"], |t| {

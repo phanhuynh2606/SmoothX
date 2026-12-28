@@ -101,6 +101,15 @@ impl App {
                 }
             }
             Act::HideApp(id) => self.set(|c| c.bar.hidden_apps.push(id)),
+            Act::RecycleBin => {
+                self.close(false);
+                util::thread("recycle", || {
+                    util::run("explorer.exe", "shell:RecycleBinFolder", false);
+                });
+            }
+            Act::Monochrome(id) => self.set(|c| {
+                c.bar.icons.insert(id, smooth_core::config::Bar::MONO.into());
+            }),
             Act::ChooseIcon(id) => {
                 self.close(false);
                 jobs::choose_icon(&self.link, id);

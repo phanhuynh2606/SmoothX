@@ -198,6 +198,7 @@ pub fn radius(st: &State, w: &What, h: f32) -> f32 {
     match w {
         What::Island(Island::Pill) if st.cfg.bar.menu_bar() => 0.0,
         What::Island(Island::Status) if st.cfg.bar.menu_bar() => st.cfg.menu.radius(st.cfg.bar.visual_preset).min(h / 2.0),
+        What::Island(Island::Apps) => st.cfg.bar.island_radius(40.0) * (st.cfg.bar.icon_size + 14.0).max(40.0) / 40.0,
         What::Island(_) => st.cfg.bar.island_radius(h),
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,

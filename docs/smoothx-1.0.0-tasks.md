@@ -72,12 +72,12 @@ Ba mẫu đầu là ưu tiên của 0.7. Các mẫu còn lại dùng chung bộ 
 
 ### Dock
 
-- [ ] **08-01** Cho đặt Dock dưới, trái hoặc phải. Tách tự ẩn, thời gian hiện lại và vùng chừa chỗ của Dock khỏi Menu Bar. Thử với cửa sổ phóng to và game toàn màn hình.
-- [ ] **08-02** Mở rộng cỡ icon từ 16–32 lên khoảng đề xuất 16–80 px, giữ được mức 42 px của demo. Tính lại khoảng cách, padding, bán kính, lề và số icon vừa chỗ theo DPI. Luôn có cách truy cập ứng dụng bị tràn.
-- [ ] **08-03** Cho chỉnh độ phóng đại và phạm vi ảnh hưởng lên icon lân cận. Kiểm tra rê nhanh qua hai đầu, kéo sắp xếp, nhãn và hình xem trước cửa sổ. Icon được bấm phải đúng với hình đang thấy.
-- [ ] **08-04** Phân vùng ứng dụng ghim, ứng dụng đang mở và nhóm gần đây tùy chọn. Thêm vạch phân cách, tùy chỉnh dấu chấm, màu ứng dụng đang chọn và dấu cần chú ý. Cùng một ứng dụng chỉ xuất hiện một lần.
-- [ ] **08-05** Thêm lối mở Thùng rác ở cuối Dock, cho phép ẩn. Một lần bấm chỉ mở thư mục. Giữ hoạt động của nút Hiện màn hình nền và menu chuột phải hiện tại.
-- [ ] **08-06** Cho đổi icon theo ứng dụng, dùng bộ icon hệ thống, đơn sắc hoặc icon do người dùng chọn. Kiểm tra file lỗi, đường dẫn thay đổi và hoàn nguyên icon gốc.
+- [x] **08-01** Cho đặt Dock dưới, trái hoặc phải. Tách tự ẩn, thời gian hiện lại và vùng chừa chỗ của Dock khỏi Menu Bar. Thử với cửa sổ phóng to và game toàn màn hình.
+- [x] **08-02** Mở rộng cỡ icon từ 16–32 lên khoảng đề xuất 16–80 px, giữ được mức 42 px của demo. Tính lại khoảng cách, padding, bán kính, lề và số icon vừa chỗ theo DPI. Luôn có cách truy cập ứng dụng bị tràn.
+- [x] **08-03** Cho chỉnh độ phóng đại và phạm vi ảnh hưởng lên icon lân cận. Kiểm tra rê nhanh qua hai đầu, kéo sắp xếp, nhãn và hình xem trước cửa sổ. Icon được bấm phải đúng với hình đang thấy.
+- [x] **08-04** Phân vùng ứng dụng ghim, ứng dụng đang mở và nhóm gần đây tùy chọn. Thêm vạch phân cách, tùy chỉnh dấu chấm, màu ứng dụng đang chọn và dấu cần chú ý. Cùng một ứng dụng chỉ xuất hiện một lần.
+- [x] **08-05** Thêm lối mở Thùng rác ở cuối Dock, cho phép ẩn. Một lần bấm chỉ mở thư mục. Giữ hoạt động của nút Hiện màn hình nền và menu chuột phải hiện tại.
+- [x] **08-06** Cho đổi icon theo ứng dụng, dùng bộ icon hệ thống, đơn sắc hoặc icon do người dùng chọn. Kiểm tra file lỗi, đường dẫn thay đổi và hoàn nguyên icon gốc.
 
 ### Animation nảy
 
@@ -188,7 +188,7 @@ Lần đo tham khảo trước đây của bản thử SmoothX là **14,97 MiB P
 | Mốc | Tiến độ ban đầu | Bản build, kết quả và bằng chứng | Còn vướng |
 | --- | ---: | --- | --- |
 | 0.7.0 | 16/16 | Nghiệm thu nội bộ xong (`target/fast/smoothx.exe`), 300 test qua (3 ignored), 39 PNG + 6 lượt `--try` UIA; compositor chạy `GaussianBlur`/tint/rim/glint/shadow (`DisplacementMap` không hỗ trợ `0x80070057` → fallback viền sáng + blur, Solid khi tắt transparency); Notes/greeting/AI nguyên vẹn | Chưa có monitor phụ vật lý & đo A/B GPU refraction (không hỗ trợ) |
-| 0.8.0 | 0/14 | Chưa triển khai | — |
+| 0.8.0 | 6/14 | Wave 2A xong (`08-01..08-06`), 305 test qua (3 ignored), 3 cạnh Dock + overflow 80 px + custom/monochrome icon + 3 lượt `--try` UIA | Đang làm Wave 2B (`08-07..08-14`) |
 | 0.9.0 | 0/9 | Chưa triển khai | — |
 | 1.0.0 | 0/21 | Chưa triển khai | — |
 | Kiểm tra chung | 0/6 | Lặp lại theo mốc, cập nhật kết quả gần nhất | — |

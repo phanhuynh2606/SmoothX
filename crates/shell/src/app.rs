@@ -199,9 +199,10 @@ pub struct App {
     // The world outside.
     /// Screens covered by something that is full screen, and those where a window reaches the bar.
     pub covered: Vec<isize>,
-    reached: Vec<isize>,
+    reached: Vec<(isize, Edge)>,
     /// The screen where the pointer called the bar back.
-    pub revealed: Option<isize>,
+    pub revealed: Option<(isize, Edge)>,
+    pub pending_edge: Option<(isize, Edge)>,
     pub game: bool,
     visible: bool,
     /// The player whose sound moves the bars.
@@ -313,6 +314,7 @@ impl App {
             covered: vec![],
             reached: vec![],
             revealed: None,
+            pending_edge: None,
             game: false,
             visible: true,
             listening: None,
@@ -491,7 +493,7 @@ impl App {
 
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
-        let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
+        let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side.shows(Island::Status));
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
@@ -559,6 +561,13 @@ impl App {
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
+                // A custom picture may have moved since the picker returned.
+                for path in self.st.cfg.bar.icons.values() {
+                    let key = format!("custom:{path}");
+                    if self.st.icons.borrow().contains_key(&key) {
+                        self.to.loader.load(key, None);
+                    }
+                }
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Second => {
@@ -572,7 +581,7 @@ impl App {
                     Some(What::Widget(i)) => Some(*i),
                     _ => None,
                 };
-                let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
+                let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side.shows(Island::Status));
                 let disk_bar = bar && self.st.cfg.bar.order.contains(&Island::Disk);
                 let ask = StatsAsk {
                     disks: widget == Some(Island::Disk) || disk_bar,
@@ -627,8 +636,8 @@ impl App {
                 }
             }
             Tick::Reveal => {
-                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
-                    self.revealed = Some(s.m.id);
+                if let Some((id, e)) = self.pending_edge.take().filter(|(id, e)| self.screens.iter().any(|s| s.m.id == *id && self.hidden_edge(s) == Some(*e))) {
+                    self.revealed = Some((id, e));
                     self.look_around();
                 }
             }
@@ -847,7 +856,7 @@ impl App {
             return;
         }
         if code == FLASH {
-            if h != self.st.active && self.st.attention.insert(h) {
+            if self.st.cfg.bar.attention && h != self.st.active && self.st.attention.insert(h) {
                 self.dirty |= topic::APPS;
                 if let Some(id) = self.st.owner.get(&h).cloned() {
                     self.poke(&id, Poke::Hop(LEAP));
@@ -889,7 +898,7 @@ impl App {
     }
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
-        for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
+        for s in self.screens.iter_mut().filter(|s| s.side.shows(Island::Apps)) {
             let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, id, p));
         }
     }
@@ -1053,6 +1062,7 @@ impl App {
                 if st.icons.borrow().len() > 500 {
                     st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
                 }
+                st.icons.borrow_mut().remove(&format!("mono:{k}"));
                 st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
                 self.dirty |= topic::ICONS;
             }
@@ -1215,9 +1225,13 @@ impl App {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
             }
-            Msg::ChosenIcon(id, path) => self.set(move |c| {
-                c.bar.icons.insert(id.clone(), path.clone());
-            }),
+            Msg::ChosenIcon(id, path) => {
+                st.icons.borrow_mut().remove(&format!("custom:{path}"));
+                self.dirty |= topic::ICONS;
+                self.set(move |c| {
+                    c.bar.icons.insert(id, path);
+                });
+            }
             Msg::Picked(p) => self.picked(p),
         }
     }
@@ -1259,6 +1273,13 @@ impl App {
         self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
     }
     pub fn restyle(&mut self) {
+        let b = &self.st.cfg.bar;
+        let dpi = self.screens.iter().map(|s| s.scale).fold(1.0, f32::max);
+        let size = b.icon_size * dpi * if b.magnify { b.magnify_scale } else { 1.0 };
+        let px = [64, 96, 128, 192, 256].into_iter().find(|&n| n as f32 >= size).unwrap_or(256);
+        if crate::icons::SIZE.swap(px, Relaxed) != px {
+            self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
+        }
         let solid = self.solid();
         let use_wall = self.wallpaper_glass();
         for s in &mut self.screens {
@@ -1291,10 +1312,6 @@ impl App {
         }
         self.st.monitor = self.screens.first().map_or(0, |s| s.m.id);
         self.st.main = self.st.monitor;
-        let px = if self.screens.iter().any(|s| s.scale > 1.55) { 96 } else { 64 };
-        if crate::icons::SIZE.swap(px, Relaxed) != px {
-            self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
-        }
         self.restyle();
         // Both take a while to answer, and the panel that shows them should open complete.
         let _ = self.to.light.send(power::Cmd::Refresh);
@@ -1398,8 +1415,8 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        wins::FOLLOW.store(c.bar.edges().iter().any(|e| c.bar.hiding(*e) == Hide::Covered), Relaxed);
+        let on = c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -1481,8 +1498,15 @@ impl App {
         if tasks != st.tasks || list != st.wins {
             self.dirty |= topic::APPS;
         }
+        if st.cfg.bar.remember_closed(&st.tasks, &tasks) {
+            self.unsaved.config = true;
+            self.dirty |= topic::APPS;
+        }
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        if self.unsaved.config {
+            self.after(Tick::Save, 400);
+        }
         self.activated();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
         if matches!(self.panel(), Some(What::Windows(id)) if !self.st.owner.values().any(|o| o == id)) {
@@ -1508,9 +1532,10 @@ impl App {
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
-            let reaches = |w: &wins::Win| !w.minimized && self.st.cfg.bar.edges().iter().any(|e| wins::reaches(w.hwnd, s.m.id, s.area(&self.st, *e)));
-            if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
-                self.reached.push(s.m.id);
+            for &edge in self.st.cfg.bar.edges() {
+                if self.st.cfg.bar.hiding(edge) == Hide::Covered && self.st.wins.iter().any(|w| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st, edge))) {
+                    self.reached.push((s.m.id, edge));
+                }
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
@@ -1536,11 +1561,11 @@ impl App {
             }
             self.dirty |= topic::CLOCK;
         }
-        if let Some(m) = self.revealed {
+        if let Some((m, edge)) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
-            let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s));
+            let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s, edge));
             let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.in_tray_menu();
-            if !near && !busy {
+            if covered.contains(&m) || !near && !busy {
                 self.revealed = None;
             } else {
                 self.after(Tick::Look, 400);
@@ -1563,33 +1588,38 @@ impl App {
             let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
-            let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
-            // It does not leave from under the pointer, except for something that is full screen.
-            if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
-                self.revealed = Some(id);
-                self.after(Tick::Look, 400);
+            let b = &self.st.cfg.bar;
+            let away = |e| full || b.hiding(e) == Hide::Always || self.reached.contains(&(id, e));
+            let menu_edge = b.edge_for(Island::Status);
+            let dock_edge = b.edge_for(Island::Apps);
+            if !full && self.revealed.is_none() {
+                self.revealed = b.edges().iter().copied().find(|e| away(*e) && s.side.shows(if b.dock(*e) { Island::Apps } else { Island::Status }) && self.near(s, *e)).map(|e| (id, e));
             }
-            let s = &self.screens[n];
             let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what));
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
             // A screenshot preview can float above the pill while the other islands stay hidden.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
-            let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let pointed = matches!(s.side, Side::Pill | Side::DockPill) && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let used = panel == Some(false) && !shot || panel.is_none() && menu;
+            let dock_used = matches!(self.panel(), Some(What::Windows(_) | What::Widget(Island::Apps)))
+                || b.floating_panels && self.panel() == Some(&What::Start)
+                || self.shown.menu.as_ref().is_some_and(|m| matches!(m.what, What::Menu(Menu::App(_) | Menu::Icon(_) | Menu::Power)));
             let side = Side::of(Scene {
-                away,
-                revealed: self.revealed == Some(id),
-                used: panel == Some(false) && !shot || panel.is_none() && menu,
+                away: away(menu_edge),
+                revealed: !full && self.revealed == Some((id, menu_edge)),
+                used: used && (!b.dual_bar() || !dock_used),
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(full),
             });
+            let side = if b.dual_bar() { side.split(!away(dock_edge) || !full && self.revealed == Some((id, dock_edge)) || used && dock_used) } else { side };
             if s.side != side {
                 let from = self.along(&self.screens[n]);
                 self.screens[n].step_aside(&self.st, self.motion, side, from);
                 self.dirty |= topic::CLOCK;
             }
-            if pointed {
+            if pointed || self.revealed.is_some() {
                 self.after(Tick::Look, 400);
             }
         }
@@ -1612,23 +1642,34 @@ impl App {
         }
     }
     /// How far the pointer is from the edge the bar is at, if it is on that screen.
-    pub fn depth(&self, s: &Overlay) -> Option<i32> {
+    fn depth(&self, s: &Overlay, edge: Edge) -> Option<i32> {
+        use smooth_core::config::DockEdge;
         let (x, y) = self.pointer();
-        if util::monitor_at(x, y) != s.m.id {
-            return None;
-        }
-        self.st.cfg.bar.edges().iter().map(|edge| if *edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y }).min()
+        let m = &s.m;
+        (util::monitor_at(x, y) == m.id).then(|| match (edge, self.st.cfg.bar.dock_edge) {
+            (Edge::Top, _) => y - m.y,
+            (_, DockEdge::Left) => x - m.x,
+            (_, DockEdge::Right) => m.x + m.w - x,
+            _ => m.y + m.h - y,
+        })
     }
     /// Where along the bar the pointer is, if it is on that screen.
     fn along(&self, s: &Overlay) -> Option<f32> {
         let (x, y) = self.pointer();
         (util::monitor_at(x, y) == s.m.id).then(|| s.point(x - s.m.x, 0).0)
     }
-    pub fn at_edge(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
+    pub fn at_edge(&self, s: &Overlay, e: Edge) -> bool {
+        self.depth(s, e).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
     }
-    fn near(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
+    pub fn hidden_edge(&self, s: &Overlay) -> Option<Edge> {
+        if self.game || self.covered.contains(&s.m.id) {
+            return None;
+        }
+        let b = &self.st.cfg.bar;
+        b.edges().iter().copied().find(|e| !s.side.shows(if b.dock(*e) { Island::Apps } else { Island::Status }) && self.at_edge(s, *e))
+    }
+    fn near(&self, s: &Overlay, e: Edge) -> bool {
+        self.depth(s, e).is_some_and(|d| (d as f32) < (crate::layout::strip(&self.st, e) + 22.0) * s.scale)
     }
 
     fn power(&mut self) -> bool {
@@ -2196,6 +2237,16 @@ impl App {
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) {
         let was = self.st.cfg.clone();
         f(&mut self.st.cfg);
+        // Once either policy is edited in split mode, preserve the other one independently.
+        let b = &mut self.st.cfg.bar;
+        if was.bar.dual_bar() && b.dual_bar() {
+            if b.hide != was.bar.hide {
+                b.dock_hide.get_or_insert(was.bar.hide);
+            }
+            if b.reserve_space != was.bar.reserve_space {
+                b.dock_reserve_space.get_or_insert(was.bar.reserve_space);
+            }
+        }
         self.st.cfg.repair();
         let now = self.st.cfg.clone();
         if was == now {
@@ -2213,7 +2264,7 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || was.bar.edges() != now.bar.edges() || was.bar.all_screens != now.bar.all_screens {
+        if was.general.size != now.general.size || was.bar.edges() != now.bar.edges() || was.bar.dock_edge != now.bar.dock_edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.
@@ -2223,7 +2274,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.dock_hide, c.bar.dock_reserve_space)
         };
         if g(&was) != g(&now) {
             self.take_over();
@@ -2278,7 +2329,12 @@ impl App {
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);
         }
-        if was.menu.thickness != now.menu.thickness || was.menu.height != now.menu.height || was.menu.notch != now.menu.notch || was.bar.visual_preset != now.bar.visual_preset {
+        if was.bar.icon_size != now.bar.icon_size
+            || was.menu.thickness != now.menu.thickness
+            || was.menu.height != now.menu.height
+            || was.menu.notch != now.menu.notch
+            || was.bar.visual_preset != now.bar.visual_preset
+        {
             self.reserve();
         }
         if (was.menu.blur != now.menu.blur || was.bar.visual_preset != now.bar.visual_preset) && self.wallpaper_glass() {
@@ -2289,6 +2345,8 @@ impl App {
             || was.bar.visual_preset != now.bar.visual_preset
             || was.bar.icons != now.bar.icons
             || was.bar.magnify != now.bar.magnify
+            || was.bar.magnify_scale != now.bar.magnify_scale
+            || was.bar.magnify_range != now.bar.magnify_range
             || was.bar.icon_size != now.bar.icon_size
         {
             self.after(Tick::Restyle, 0);

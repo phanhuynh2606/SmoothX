@@ -6,7 +6,7 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island, VisualPreset};
+use smooth_core::config::{Agents, Bar, Config, DockEdge, Island, VisualPreset};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
@@ -73,6 +73,30 @@ pub fn run(args: &[String]) -> Result<()> {
                 }
                 st.cfg.repair();
             }
+            if let Some(edge) = val("dock").and_then(|v| DockEdge::ALL.iter().copied().find(|e| format!("{e:?}").eq_ignore_ascii_case(v))) {
+                let b = &mut st.cfg.bar;
+                b.dock_edge = edge;
+                b.icon_size = val("size").and_then(|v| v.parse().ok()).unwrap_or(42.0);
+                b.recycle_bin = true;
+                b.show_recent = true;
+                b.recent = vec![st.apps[7].id.clone()];
+                st.tasks.truncate(7);
+                st.tasks[5].windows = vec![52];
+                st.attention.insert(61);
+                if !b.order.contains(&Island::ShowDesktop) {
+                    b.order.push(Island::ShowDesktop);
+                }
+                if has("mono") {
+                    b.icons.insert(st.apps[0].id.clone(), Bar::MONO.into());
+                }
+                if let Some(path) = val("custom") {
+                    b.icons.insert(st.apps[1].id.clone(), path.into());
+                }
+                if has("overflow") {
+                    st.tasks.extend((0..40).map(|i| Task { id: format!("App {i}"), windows: vec![100 + i], pinned: false }));
+                }
+                st.cfg.repair();
+            }
             st.cfg.bar.dual |= has("dual");
             st.cfg.bar.hide_idle_pill = val("greeting") == Some("off") || st.cfg.bar.menu_bar();
             if let Some(radius) = val("radius").and_then(|s| s.parse().ok()) {
@@ -110,7 +134,8 @@ pub fn run(args: &[String]) -> Result<()> {
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
             gfx.shared.cut();
-            let (w, h, px) = paint(&gfx, &st, &list, scale, val("width").and_then(|s| s.parse::<u32>().ok()).unwrap_or(1920).clamp(480, 8192) as f32)?;
+            let dimension = |key, default| val(key).and_then(|s| s.parse::<u32>().ok()).unwrap_or(default).clamp(320, 8192) as f32;
+            let (w, h, px) = paint(&gfx, &st, &list, scale, dimension("width", 1920), dimension("height", 1080))?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k, None).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -542,9 +567,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, width: f32) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, width: f32, height: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: width, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, monitor: 1, w: width, h: height };
     let (w, h) = match list.first() {
         None if st.cfg.bar.dual_bar() => (ctx.w, ctx.h),
         None => (1920.0, 130.0),
@@ -579,6 +604,57 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, width: f32) -> Re
         }
     })?;
     Ok((pw, ph, px))
+}
+
+#[test]
+fn overflow_and_magnified_targets_fit_every_dock_edge() {
+    let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+    let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+    let gfx = Gfx::new().unwrap();
+    let mut st = demo(true, None, None);
+    st.cfg.bar.visual_preset = VisualPreset::LiquidGlass;
+    st.cfg.bar.recycle_bin = true;
+    st.cfg.bar.magnify_scale = 2.0;
+    st.tasks = (0..48).map(|i| Task { id: format!("App {i}"), windows: vec![i + 1], pinned: i < 3 }).collect();
+    for &edge in DockEdge::ALL {
+        st.cfg.bar.dock_edge = edge;
+        for dpi in [1.0, 1.25, 1.5, 2.0] {
+            for icon in [16.0, 42.0, 80.0] {
+                st.cfg.bar.icon_size = icon;
+                let mut ctx = Ctx { apps: 0, monitor: 1, w: 1366.0 / dpi, h: 768.0 / dpi };
+                let row = layout::islands(&st, &gfx.shared, &mut ctx, None);
+                let find = |i| row.iter().find(|r| r.0 == i).unwrap().1;
+                let dock = find(Island::Apps);
+                let desk = find(Island::ShowDesktop);
+                assert!(dock.x >= 0.0 && dock.right() <= ctx.w && dock.bottom() <= ctx.h && dock.y >= find(Island::Status).bottom());
+                assert!(dock.bottom() <= desk.y || dock.right() <= desk.x, "{dock:?} {desk:?}");
+                let mut out = Out::default();
+                gfx.offscreen(1366, 768, dpi, |p| out = view(p, &st, ctx, &What::Island(Island::Apps), dock)).unwrap();
+                assert!(ctx.apps < st.tasks.len());
+                assert_eq!(out.spots.len(), ctx.apps + 3);
+                assert!(matches!(out.spots.last().unwrap().act, Act::RecycleBin));
+                let more = out.spots.iter().find(|s| matches!(s.act, Act::Toggle(What::Widget(Island::Apps)))).unwrap();
+                let panel = layout::above(&st, ctx, more.r.offset(dock.x, dock.y), (444.0, 600.0), 10.0);
+                assert!(panel.x >= 0.0 && panel.right() <= ctx.w && panel.bottom() <= ctx.h);
+                let scale = views::bar::Dock::new(&st.cfg.bar, ctx).scale;
+                for pic in out.sprites.iter().filter(|s| s.magnify) {
+                    let spot = out.spots.iter().find(|s| s.pic.as_ref() == Some(&pic.key)).unwrap();
+                    assert!(spot.r.contains(pic.r.cx(), pic.r.cy()));
+                    assert!((if st.cfg.bar.vertical() { spot.r.h } else { spot.r.w }) >= scale * icon);
+                }
+                let w = What::Widget(Island::Apps);
+                let mut grid = Out::default();
+                gfx.offscreen(500, 500, 1.0, |p| {
+                    let mut ui = Ui::new(p, &st, ctx);
+                    views::body(&mut ui, &w);
+                    grid = ui.out;
+                })
+                .unwrap();
+                assert_eq!(grid.spots.len() + ctx.apps, st.tasks.len());
+                assert!(matches!(&grid.spots.last().unwrap().act,Act::App(id) if id=="App 47"));
+            }
+        }
+    }
 }
 
 #[test]
