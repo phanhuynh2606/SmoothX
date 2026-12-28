@@ -1270,7 +1270,7 @@ impl App {
     pub fn wallpaper(&self) {
         let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v);
+        jobs::wallpaper(&self.link, main, v, if self.st.cfg.bar.menu_bar() { self.st.cfg.menu.blur as usize } else { 9 });
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
@@ -1508,7 +1508,7 @@ impl App {
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
-            let reaches = |w: &wins::Win| !w.minimized && self.st.cfg.bar.edges().iter().any(|e| wins::reaches(w.hwnd, s.m.id, s.area(*e)));
+            let reaches = |w: &wins::Win| !w.minimized && self.st.cfg.bar.edges().iter().any(|e| wins::reaches(w.hwnd, s.m.id, s.area(&self.st, *e)));
             if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
                 self.reached.push(s.m.id);
             }
@@ -2278,7 +2278,19 @@ impl App {
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);
         }
-        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
+        if was.menu.thickness != now.menu.thickness || was.menu.height != now.menu.height || was.menu.notch != now.menu.notch || was.bar.visual_preset != now.bar.visual_preset {
+            self.reserve();
+        }
+        if (was.menu.blur != now.menu.blur || was.bar.visual_preset != now.bar.visual_preset) && self.wallpaper_glass() {
+            self.wallpaper();
+        }
+        if was.menu.highlight != now.menu.highlight
+            || was.menu.blur != now.menu.blur
+            || was.bar.visual_preset != now.bar.visual_preset
+            || was.bar.icons != now.bar.icons
+            || was.bar.magnify != now.bar.magnify
+            || was.bar.icon_size != now.bar.icon_size
+        {
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;

@@ -50,8 +50,31 @@ pub fn run(args: &[String]) -> Result<()> {
                 st.pal = Palette::new(preset.theme == smooth_core::config::Theme::Dark, Color::parse(preset.accent).unwrap_or(st.accent), preset.tint);
             }
             st.preview = val("preview").and_then(|s| VisualPreset::ALL.iter().copied().find(|p| format!("{p:?}").eq_ignore_ascii_case(s)));
+            if let Some(preset) = val("menu").and_then(|s| VisualPreset::ALL.iter().copied().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))) {
+                st.cfg.bar.visual_preset = preset;
+                st.cfg.menu.margin = val("margin").and_then(|s| s.parse().ok());
+                st.cfg.bar.order = vec![Island::Notes, Island::Cpu, Island::Memory, Island::Disk, Island::Network, Island::Status, Island::Pill, Island::Apps];
+                st.cfg.ai.t3 = false;
+                st.cfg.ai.codex = false;
+                st.cfg.ai.claude = false;
+                st.cfg.alerts.agents = Agents::Off;
+                st.code = None;
+                st.track = None;
+                st.events.clear();
+                st.own.clear();
+                if has("timer") {
+                    st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true });
+                }
+                if preset == VisualPreset::Custom {
+                    st.cfg.menu.zones.insert(Island::Notes, smooth_core::config::Zone::Center);
+                    st.cfg.menu.zones.insert(Island::Network, smooth_core::config::Zone::Right);
+                    st.cfg.menu.radius = Some(10);
+                    st.cfg.menu.thickness = 46;
+                }
+                st.cfg.repair();
+            }
             st.cfg.bar.dual |= has("dual");
-            st.cfg.bar.hide_idle_pill = val("greeting") == Some("off");
+            st.cfg.bar.hide_idle_pill = val("greeting") == Some("off") || st.cfg.bar.menu_bar();
             if let Some(radius) = val("radius").and_then(|s| s.parse().ok()) {
                 st.cfg.bar.radius = radius;
                 st.cfg.repair();
@@ -87,7 +110,7 @@ pub fn run(args: &[String]) -> Result<()> {
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
             gfx.shared.cut();
-            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
+            let (w, h, px) = paint(&gfx, &st, &list, scale, val("width").and_then(|s| s.parse::<u32>().ok()).unwrap_or(1920).clamp(480, 8192) as f32)?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k, None).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -463,7 +486,14 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
         p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
     }
     p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
-    p.stroke(r, radius, 1.0, st.pal.rim);
+    if st.cfg.bar.menu_bar() && st.cfg.menu.highlight {
+        p.fill_gradient(r, radius, &[(0.0, Color::WHITE.alpha(0.14)), (0.14, Color::WHITE.alpha(0.0))], false);
+    }
+    if st.cfg.bar.menu_bar() {
+        p.stroke(r.inset(0.5, 0.5), radius, 1.0, Color::WHITE.alpha(0.4));
+    } else {
+        p.stroke(r, radius, 1.0, st.pal.rim);
+    }
 }
 
 /// One view the way the compositor would show it.
@@ -512,9 +542,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, width: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, monitor: 1, w: width, h: 1080.0 };
     let (w, h) = match list.first() {
         None if st.cfg.bar.dual_bar() => (ctx.w, ctx.h),
         None => (1920.0, 130.0),
@@ -535,7 +565,9 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(st, &what, r.h));
+                    if !(st.cfg.bar.menu_bar() && i == Island::Pill) {
+                        glass(p, st, r, views::radius(st, &what, r.h));
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }
@@ -547,6 +579,86 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
     })?;
     Ok((pw, ph, px))
+}
+
+#[test]
+fn menu_controls_fit_their_painted_row_and_follow_the_live_source() {
+    let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+    let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+    let gfx = Gfx::new().unwrap();
+    let mut st = demo(true, None, None);
+    st.cfg.bar.visual_preset = VisualPreset::MacBookPro;
+    st.cfg.bar.hide_idle_pill = true;
+    st.cfg.menu.margin = Some(120);
+    st.cfg.bar.order = vec![Island::Notes, Island::Cpu, Island::Memory, Island::Network, Island::Disk, Island::Status, Island::Pill, Island::Apps];
+    let paint_row = |st: &State, w: f32, i: Island| {
+        let mut ctx = Ctx { w, h: 768., monitor: 1, apps: 0 };
+        let r = layout::islands(st, &gfx.shared, &mut ctx, None).into_iter().find(|p| p.0 == i).unwrap().1;
+        let mut out = Out::default();
+        gfx.offscreen(w as u32, 100, 1.0, |p| out = view(p, st, ctx, &What::Island(i), r)).unwrap();
+        for s in &out.spots {
+            assert!(s.r.x >= 0. && s.r.right() <= r.w && s.r.y >= 0. && s.r.bottom() <= r.h, "{} {:?} {:?}", s.label, s.r, r);
+        }
+        out.spots
+    };
+    for w in [1051., 1171., 1366., 1920., 3284.] {
+        for mode in [smooth_core::config::Notch::Off, smooth_core::config::Notch::Always] {
+            st.cfg.menu.notch = mode;
+            let spots = paint_row(&st, w, Island::Status);
+            assert!(spots.iter().any(|s| matches!(s.act, Act::Toggle(What::Home))));
+            assert!(spots.iter().any(|s| matches!(s.act, Act::Toggle(What::Quick(Quick::Main)))));
+            assert!(spots.iter().any(|s| matches!(s.act, Act::Toggle(What::Widget(Island::Notes)))));
+            assert!(spots.iter().any(|s| matches!(s.act, Act::Open(What::Menu(Menu::Bar)))));
+            let center = (w - 240.) / 2.;
+            for (n, s) in spots.iter().enumerate() {
+                assert!((s.r.cx() - center).abs() >= st.cfg.menu.reserve(w) * 0.5 + s.r.w * 0.5);
+                assert!(spots[..n].iter().all(|p| p.r.right() <= s.r.x || s.r.right() <= p.r.x));
+            }
+        }
+    }
+    st.active = 0;
+    let fallback = paint_row(&st, 1051., Island::Status);
+    assert!(fallback.iter().any(|s| s.label == smooth_core::APP && matches!(s.act, Act::Open(What::Menu(Menu::Bar)))));
+    st.owner.insert(0, "mock".into());
+    st.names.insert("mock".into(), "Very long application name ".repeat(24));
+    let long = paint_row(&st, 1051., Island::Status);
+    assert_eq!(fallback.iter().map(|s| s.r).collect::<Vec<_>>(), long.iter().map(|s| s.r).collect::<Vec<_>>());
+    st.cfg.menu.notch = smooth_core::config::Notch::Off;
+    st.cfg.menu.clock = smooth_core::config::Zone::Center;
+    let centered = paint_row(&st, 1051., Island::Status);
+    let clock = centered.iter().find(|s| matches!(s.act, Act::Toggle(What::Home))).unwrap();
+    assert_eq!(clock.r.cx(), (1051. - 240.) * 0.5);
+    st.cfg.menu.notch = smooth_core::config::Notch::ActiveOnly;
+    let until = Instant::now() + Duration::from_secs(120);
+    st.timer = Some(Timer { total: 120, ends: until, paused: None, focus: false });
+    st.cfg.menu.notifications = false;
+    assert_eq!(st.pill(), Pill::Timer);
+    let buttons = paint_row(&st, 1051., Island::Pill);
+    assert!(buttons.iter().any(|s| matches!(s.act, Act::TimerPause)));
+    assert!(buttons.iter().any(|s| matches!(s.act, Act::CycleActivity)));
+    st.cycle_activity();
+    assert_eq!(st.pill(), Pill::Media);
+    assert!(paint_row(&st, 1051., Island::Pill).iter().any(|s| matches!(s.act, Act::Media(_))));
+    st.code = None;
+    st.cfg.menu.notifications = true;
+    st.toast = Some(Toast { note: st.notes[0].clone(), until, to: To::Sender });
+    assert_eq!(st.pill(), Pill::Toast);
+    st.volume_until = Some(until);
+    assert_eq!(st.pill(), Pill::Volume);
+    st.cfg.menu.volume = false;
+    assert_eq!(st.pill(), Pill::Toast);
+    st.toast.as_mut().unwrap().until = Instant::now();
+    assert_eq!(st.pill(), Pill::Media);
+    st.cfg.menu.music = false;
+    assert_eq!(st.pill(), Pill::Timer);
+    st.cfg.menu.timer = false;
+    assert!(matches!(st.pill(), Pill::Next(..)));
+    st.cfg.menu.calendar = false;
+    st.update.stage = Stage::Fetching(0.5);
+    assert_eq!(st.pill(), Pill::Download);
+    st.cfg.menu.downloads = false;
+    assert_eq!(st.pill(), Pill::Idle);
+    assert!(views::bar::greeting(&st).is_none());
 }
 
 /// A made-up day, so that every view has something to show.

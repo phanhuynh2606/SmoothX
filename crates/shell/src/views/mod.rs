@@ -5,6 +5,7 @@ mod developer;
 pub mod home;
 mod memos;
 pub mod menu;
+mod menu_bar;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -16,6 +17,7 @@ pub mod widgets;
 use crate::state::*;
 use crate::ui::{Ctx, Ui};
 use smooth_compose::painter::Shared;
+use smooth_core::config::Island;
 
 /// Parts of the state. A view is painted again only when one of its parts changed.
 pub mod topic {
@@ -76,7 +78,7 @@ pub fn topics(w: &What) -> u32 {
     use topic::*;
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | UPDATE,
-        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
+        What::Island(I::Status) => STATS | ICONS | APPS | SCREEN | WALL | GITHUB | LIMITS | TRAY | CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::ShowDesktop) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
@@ -194,6 +196,8 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 /// Corner radius of the glass.
 pub fn radius(st: &State, w: &What, h: f32) -> f32 {
     match w {
+        What::Island(Island::Pill) if st.cfg.bar.menu_bar() => 0.0,
+        What::Island(Island::Status) if st.cfg.bar.menu_bar() => st.cfg.menu.radius(st.cfg.bar.visual_preset).min(h / 2.0),
         What::Island(_) => st.cfg.bar.island_radius(h),
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,

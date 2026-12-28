@@ -233,7 +233,40 @@ fn v2(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }
 }
 
+/// Horizontal inset of a top-attached notch. Shared by the path and the input region.
+pub fn notch_inset(h: f32, curve: f32, y: f32) -> f32 {
+    let bottom = 18.0_f32.min(h / 2.0);
+    let arc = |r: f32, d: f32| (r * r - d * d).max(0.0).sqrt();
+    if y < curve {
+        arc(curve, curve - y)
+    } else if y > h - bottom {
+        curve + bottom - arc(bottom, y - h + bottom)
+    } else {
+        curve
+    }
+}
+
 impl<'a> Painter<'a> {
+    pub fn notch(&self, curve: f32, color: Color) {
+        let a = self.area();
+        let steps = (a.h * self.scale * 2.0).ceil() as usize;
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(0.0, 0.0), D2D1_FIGURE_BEGIN_FILLED);
+            for n in 1..=steps {
+                let y = a.h * n as f32 / steps as f32;
+                s.AddLine(v2(notch_inset(a.h, curve, y), y));
+            }
+            for n in (0..=steps).rev() {
+                let y = a.h * n as f32 / steps as f32;
+                s.AddLine(v2(a.w - notch_inset(a.h, curve, y), y));
+            }
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(color)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
+
     pub(crate) fn new(dc: &'a ID2D1DeviceContext, gfx: &'a Gfx, base: Matrix3x2, scale: f32, size: (f32, f32)) -> Self {
         unsafe {
             dc.SetTransform(&base);

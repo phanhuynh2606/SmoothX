@@ -134,6 +134,13 @@ pub enum Slide {
     Seek,
     Tint,
     Radius,
+    Thickness,
+    Margin(f32),
+    EndRadius,
+    NotchWidth,
+    NotchHeight(u8),
+    Curve,
+    Blur,
     IconSize,
 }
 
@@ -629,16 +636,17 @@ impl State {
     }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
-        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
+        let menu = &self.cfg.menu;
+        let toast = self.toast.as_ref().filter(|_| menu.notifications).map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
-        if self.volume_until.is_some_and(|t| t > now) {
+        if menu.volume && self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
             Pill::Shot
         } else if toast.is_some() {
             Pill::Toast
-        } else if self.code.as_ref().is_some_and(|c| c.until > now) {
+        } else if menu.notifications && self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
         } else {
             let mut live = self.activities();
@@ -647,14 +655,15 @@ impl State {
         }
     }
     pub fn activities(&self) -> impl Iterator<Item = Pill> {
+        let menu = &self.cfg.menu;
         let playing = self.track.as_ref().is_some_and(|t| t.playing);
         [
-            matches!(self.update.stage, Stage::Fetching(_)).then_some(Pill::Download),
-            self.timer.is_some().then_some(Pill::Timer),
-            playing.then_some(Pill::Media),
-            self.next_event().map(|(start, title)| Pill::Next(start, title.into())),
+            (menu.downloads && matches!(self.update.stage, Stage::Fetching(_))).then_some(Pill::Download),
+            (menu.timer && self.timer.is_some()).then_some(Pill::Timer),
+            (menu.music && playing).then_some(Pill::Media),
+            self.next_event().filter(|_| menu.calendar).map(|(start, title)| Pill::Next(start, title.into())),
             self.active_agents().next().map(|_| Pill::Agents),
-            (!playing && self.track.is_some()).then_some(Pill::Media),
+            (menu.music && !playing && self.track.is_some()).then_some(Pill::Media),
         ]
         .into_iter()
         .flatten()
@@ -727,7 +736,7 @@ mod tests {
             st.preview = Some(preset);
             let sample = st.preview_bar();
             assert_eq!(sample.visual_preset, preset);
-            assert_eq!(sample.dual_bar(), matches!(preset, VisualPreset::MacBookPro | VisualPreset::LiquidGlass));
+            assert_eq!(sample.dual_bar(), preset != VisualPreset::SmoothX);
             assert_eq!(st.cfg, cfg);
             st.preview = None;
             assert_eq!(st.preview_bar().corner_radius(), 7.0);

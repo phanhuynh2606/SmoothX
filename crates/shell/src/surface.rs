@@ -805,6 +805,9 @@ impl Surface {
             glass.over()?;
         }
         glass.style(style, &cx.st.pal)?;
+        if cx.st.cfg.bar.menu_bar() && *what == What::Island(Island::Pill) {
+            glass.show_backing(false)?;
+        }
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
@@ -821,6 +824,9 @@ impl Surface {
         let other = self.what != *what;
         if change == views::Change::InPlace && other && !views::flows(&self.what, what) {
             change = views::Change::Page;
+        }
+        if other || dirty == views::topic::ALL {
+            self.glass.show_backing(!(cx.st.cfg.bar.menu_bar() && *what == What::Island(Island::Pill)))?;
         }
         self.what = what.clone();
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);

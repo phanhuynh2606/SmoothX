@@ -112,6 +112,18 @@ fn plan_limits() {
 }
 
 #[test]
+fn menu_values_recover_individually_and_clamp_to_the_monitor() {
+    use config::{Config, Notch, VisualPreset};
+    let c = Config::parse("[menu]\nthickness=80\nmargin=200\nradius=29\nwidth=99\nheight=200\ncurve=99\nblur=250\nnotch='bad'\ntimer=false\nmusic=3");
+    let m = &c.menu;
+    assert_eq!((m.thickness, m.margin, m.radius, m.width, m.height, m.curve, m.blur), (52, Some(120), Some(24), 120, 90, 22, 24));
+    assert_eq!(m.notch, Notch::Always);
+    assert!(m.music && !m.timer);
+    assert!(m.margin(VisualPreset::LiquidGlass, 720.) < 120.);
+    assert_eq!(Config::parse(&toml::to_string(&c).unwrap()), c);
+}
+
+#[test]
 fn legacy_layout_and_invalid_appearance_fields_are_independent() {
     use config::{Config, MotionStyle, VisualPreset};
     let legacy = r##"

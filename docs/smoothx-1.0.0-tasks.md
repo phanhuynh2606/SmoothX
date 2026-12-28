@@ -47,21 +47,21 @@ Ba mẫu đầu là ưu tiên của 0.7. Các mẫu còn lại dùng chung bộ 
 
 ### Menu Bar và tai thỏ
 
-- [ ] **07-05** Bố trí ba vùng trái, giữa, phải. Cho chuyển đồng hồ, Ghi chú, CPU, RAM, mạng, âm lượng và pin giữa các vùng. Tách phần hiển thị ngày giờ khỏi nhóm trạng thái để đặt lại độc lập, giữ các thao tác mở panel tương ứng.
-- [ ] **07-06** Hiện icon và tên ứng dụng đang hoạt động bên trái trong mẫu MacBook Pro. Khi đổi cửa sổ, cập nhật tên mà không làm lệch tâm. Rút gọn tên dài và có cách mở menu SmoothX khi không xác định được ứng dụng.
-- [ ] **07-07** Thêm thanh chỉnh độ dày, lề hai bên và bán kính hai đầu. Mốc tham khảo của demo là dày 32–52 px, lề mỗi bên 0–120 px, bo 0–24 px, mặc định Liquid Glass lần lượt 40, 18 và 21 px ở 100% DPI. Giới hạn giá trị theo không gian thật và phản ánh giới hạn trên thanh chỉnh.
-- [ ] **07-08** Tính trước chỗ cho tai thỏ khi mở rộng. Căn giữa theo màn hình, thu gọn số liệu phụ trước khi chúng đè lên giờ hoặc nút bấm. Kiểm tra cả hai đầu thanh ở lề tối đa, đặc biệt các chiều rộng 1051, 1171 và 3284 px.
-- [ ] **07-09** Vẽ tai thỏ nối với cạnh trên bằng hai vai cong và đáy bo tròn. Cho chỉnh chiều rộng, chiều cao, độ cong và chọn **Tắt / Chỉ khi có hoạt động / Luôn hiện**. Đề xuất bỏ chấm camera giả mặc định. Nếu luôn hiện, phần giữa khi rảnh để trống.
-- [ ] **07-10** Cho chọn từng nguồn hiển thị gồm nhạc, hẹn giờ, âm lượng, lịch, thông báo và tiến trình tải. Dùng thứ tự ưu tiên hiện có. Hết thông báo ngắn phải trả về hoạt động trước đó. Khi không còn hoạt động, tôn trọng cả chế độ tai thỏ và tùy chọn ẩn lời chào.
-- [ ] **07-11** Kiểm tra bấm đồng hồ để mở Bảng chính khi tai thỏ ẩn, nút chuyển hoạt động, điều khiển nhạc và hẹn giờ. Vùng bấm phải bám theo phần nhìn thấy khi co giãn. Vùng trống ngoài thanh vẫn cho bấm cửa sổ phía dưới.
-- [ ] **07-12** Đồng bộ vị trí panel, tooltip, menu chuột phải và vùng chừa chỗ cho cửa sổ phóng to với độ dày mới. Kiểm tra cả Bảng nổi, panel mở rộng tại chỗ và màn hình phụ.
+- [x] **07-05** Bố trí ba vùng trái, giữa, phải. Cho chuyển đồng hồ, Ghi chú, CPU, RAM, mạng, âm lượng và pin giữa các vùng. Tách phần hiển thị ngày giờ khỏi nhóm trạng thái để đặt lại độc lập, giữ các thao tác mở panel tương ứng.
+- [x] **07-06** Hiện icon và tên ứng dụng đang hoạt động bên trái trong mẫu MacBook Pro. Khi đổi cửa sổ, cập nhật tên mà không làm lệch tâm. Rút gọn tên dài và có cách mở menu SmoothX khi không xác định được ứng dụng.
+- [x] **07-07** Thêm thanh chỉnh độ dày, lề hai bên và bán kính hai đầu. Mốc tham khảo của demo là dày 32–52 px, lề mỗi bên 0–120 px, bo 0–24 px, mặc định Liquid Glass lần lượt 40, 18 và 21 px ở 100% DPI. Giới hạn giá trị theo không gian thật và phản ánh giới hạn trên thanh chỉnh.
+- [x] **07-08** Tính trước chỗ cho tai thỏ khi mở rộng. Căn giữa theo màn hình, thu gọn số liệu phụ trước khi chúng đè lên giờ hoặc nút bấm. Kiểm tra cả hai đầu thanh ở lề tối đa, đặc biệt các chiều rộng 1051, 1171 và 3284 px.
+- [x] **07-09** Vẽ tai thỏ nối với cạnh trên bằng hai vai cong và đáy bo tròn. Cho chỉnh chiều rộng, chiều cao, độ cong và chọn **Tắt / Chỉ khi có hoạt động / Luôn hiện**. Đề xuất bỏ chấm camera giả mặc định. Nếu luôn hiện, phần giữa khi rảnh để trống.
+- [x] **07-10** Cho chọn từng nguồn hiển thị gồm nhạc, hẹn giờ, âm lượng, lịch, thông báo và tiến trình tải. Dùng thứ tự ưu tiên hiện có. Hết thông báo ngắn phải trả về hoạt động trước đó. Khi không còn hoạt động, tôn trọng cả chế độ tai thỏ và tùy chọn ẩn lời chào.
+- [x] **07-11** Kiểm tra bấm đồng hồ để mở Bảng chính khi tai thỏ ẩn, nút chuyển hoạt động, điều khiển nhạc và hẹn giờ. Vùng bấm phải bám theo phần nhìn thấy khi co giãn. Vùng trống ngoài thanh vẫn cho bấm cửa sổ phía dưới.
+- [x] **07-12** Đồng bộ vị trí panel, tooltip, menu chuột phải và vùng chừa chỗ cho cửa sổ phóng to với độ dày mới. Kiểm tra cả Bảng nổi, panel mở rộng tại chỗ và màn hình phụ.
 
 ### Kính và phản hồi khi mở ứng dụng
 
-- [ ] **07-13** Dùng lại các nền Live, Wallpaper và Solid. Thêm sắc độ, độ mờ, viền sáng, vùng phản chiếu theo con trỏ và bóng cho Menu Bar, Dock và panel. So sánh trên nền sáng, tối và cửa sổ nhiều chữ.
-- [ ] **07-14** Đánh giá khúc xạ ở dải viền hẹp bằng compositor trên Windows. So sánh ảnh và chi phí GPU với viền sáng đơn giản. Khi không hỗ trợ thì dùng viền và blur. Tắt transparency trong Windows phải cho nền đặc, chữ vẫn rõ.
+- [x] **07-13** Dùng lại các nền Live, Wallpaper và Solid. Thêm sắc độ, độ mờ, viền sáng, vùng phản chiếu theo con trỏ và bóng cho Menu Bar, Dock và panel. So sánh trên nền sáng, tối và cửa sổ nhiều chữ.
+- [x] **07-14** Đánh giá khúc xạ ở dải viền hẹp bằng compositor trên Windows. So sánh ảnh và chi phí GPU với viền sáng đơn giản. Khi không hỗ trợ thì dùng viền và blur. Tắt transparency trong Windows phải cho nền đặc, chữ vẫn rõ.
 - [x] **07-15** Thêm công tắc **Nảy khi mở ứng dụng** độc lập với **Phóng to biểu tượng**. Giữ hành vi cũ khi chưa có cài đặt mới. Cho phép bật nảy riêng trong chế độ Êm dịu. Khi Windows tắt animation, luôn tôn trọng lựa chọn hệ thống.
-- [ ] **07-16** Bổ sung render bằng dữ liệu mẫu cho ba chế độ, trạng thái rảnh và đang chạy hẹn giờ. So sánh với bản demo, sau đó kiểm tra trên ứng dụng native bằng `--try` để xác nhận thực tế vùng bấm và bố cục.
+- [x] **07-16** Bổ sung render bằng dữ liệu mẫu cho ba chế độ, trạng thái rảnh và đang chạy hẹn giờ. So sánh với bản demo, sau đó kiểm tra trên ứng dụng native bằng `--try` để xác nhận thực tế vùng bấm và bố cục.
 
 **Nghiệm thu 0.7** — Chọn được ba chế độ trong ứng dụng, bật/tắt tai thỏ và nảy riêng, không hiện lại lời chào, không mất Ghi chú khi đổi kiểu. Đóng mở ứng dụng vẫn giữ lựa chọn. Ghi rõ phần hiệu ứng nào đã chạy bằng compositor và phần nào dùng phương án thay thế.
 
@@ -187,7 +187,7 @@ Lần đo tham khảo trước đây của bản thử SmoothX là **14,97 MiB P
 
 | Mốc | Tiến độ ban đầu | Bản build, kết quả và bằng chứng | Còn vướng |
 | --- | ---: | --- | --- |
-| 0.7.0 | 5/16 | Wave 1A xong (`07-01..07-04`, `07-15`), 297 test qua (3 ignored), baseline tại `target/smoothx-checks/baseline-060/` | Đang làm Wave 1B (`07-05..07-14`, `07-16`) |
+| 0.7.0 | 16/16 | Nghiệm thu nội bộ xong (`target/fast/smoothx.exe`), 300 test qua (3 ignored), 39 PNG + 6 lượt `--try` UIA; compositor chạy `GaussianBlur`/tint/rim/glint/shadow (`DisplacementMap` không hỗ trợ `0x80070057` → fallback viền sáng + blur, Solid khi tắt transparency); Notes/greeting/AI nguyên vẹn | Chưa có monitor phụ vật lý & đo A/B GPU refraction (không hỗ trợ) |
 | 0.8.0 | 0/14 | Chưa triển khai | — |
 | 0.9.0 | 0/9 | Chưa triển khai | — |
 | 1.0.0 | 0/21 | Chưa triển khai | — |

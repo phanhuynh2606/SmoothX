@@ -3,7 +3,7 @@ use crate::state::{Pill, State};
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Edge, Island};
+use smooth_core::config::{Edge, Island, Notch};
 use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
@@ -24,7 +24,55 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     out
 }
 
+pub fn strip(st: &State, edge: Edge) -> f32 {
+    let m = &st.cfg.menu;
+    if edge != Edge::Top || !st.cfg.bar.menu_bar() {
+        return STRIP;
+    }
+    if m.notch == Notch::Off {
+        m.top(st.cfg.bar.visual_preset) + m.thickness as f32
+    } else {
+        m.notch_height() + 6.0
+    }
+}
+
+fn top_row(st: &State, ctx: Ctx, grown: Option<(Island, (f32, f32))>, out: &mut Vec<(Island, Rect)>) {
+    let m = &st.cfg.menu;
+    let preset = st.cfg.bar.visual_preset;
+    let margin = m.margin(preset, ctx.w);
+    let y = m.top(preset);
+    let rail = rect(margin, y, ctx.w - 2.0 * margin, m.thickness as f32);
+    if let Some((i, (w, h))) = grown {
+        let w = w.min(rail.w);
+        let x = if i == Island::Status {
+            match m.zone(i) {
+                smooth_core::config::Zone::Right => rail.right() - w,
+                smooth_core::config::Zone::Left => rail.x,
+                _ => (ctx.w - w) * 0.5,
+            }
+        } else {
+            (ctx.w - w) * 0.5
+        };
+        if i != Island::Status {
+            out.push((Island::Status, rail));
+        }
+        out.push((i, rect(x, y, w, h.min((ctx.h - STRIP - y - MARGIN).max(1.0)))));
+        return;
+    }
+    out.push((Island::Status, rail));
+    let active = st.pill() != Pill::Idle;
+    if m.notch != Notch::Off && (active || m.notch == Notch::Always) {
+        let w = if active { m.reserve(ctx.w) } else { (m.width as f32).min(m.reserve(ctx.w)) };
+        if w > 0.0 {
+            out.push((Island::Pill, rect((ctx.w - w) * 0.5, 0.0, w, m.notch_height() + if active { 6.0 } else { 0.0 })));
+        }
+    }
+}
+
 fn place_row(st: &State, sh: &Shared, ctx: &mut Ctx, edge: Edge, grown: Option<(Island, (f32, f32))>, out: &mut Vec<(Island, Rect)>) {
+    if st.cfg.bar.menu_bar() && edge == Edge::Top {
+        return top_row(st, *ctx, grown, out);
+    }
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let here = order.iter().copied().filter(|i| st.cfg.bar.edge_for(*i) == edge).filter(|i| {
@@ -116,20 +164,21 @@ fn beside_bar(st: &State, ctx: Ctx, from: Rect, size: (f32, f32), gap: f32) -> R
     let above = bottom_at(st, ctx, from.cy());
     let inset = MARGIN + bar::pill_height(st) + gap;
     let (top, bottom) = match (st.cfg.bar.dual_bar(), above) {
-        (true, _) => (inset, MARGIN + bar::PILL_H + gap),
+        (true, _) => (if st.cfg.bar.menu_bar() { strip(st, Edge::Top) + gap } else { inset }, MARGIN + bar::PILL_H + gap),
         (false, true) => (MARGIN, inset),
         (false, false) => (inset, MARGIN),
     };
-    let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
+    let side = if !above && st.cfg.bar.menu_bar() { st.cfg.menu.margin(st.cfg.bar.visual_preset, ctx.w).max(MARGIN) } else { MARGIN };
+    let w = size.0.min((ctx.w - 2.0 * side).max(1.0));
     let h = size.1.min((ctx.h - top - bottom).max(1.0));
-    let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
+    let x = (from.cx() - w / 2.0).clamp(side, (ctx.w - w - side).max(side));
     let y = if above { ctx.h - bottom - h } else { top };
     rect(x, y, w, h)
 }
 
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
-    if st.cfg.bar.dual_bar() && (from.cy() <= STRIP || from.cy() >= ctx.h - STRIP) {
+    if st.cfg.bar.dual_bar() && (from.cy() <= strip(st, Edge::Top) || from.cy() >= ctx.h - STRIP) {
         return beside_bar(st, ctx, from, s, gap);
     }
     let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
@@ -140,8 +189,8 @@ pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect 
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let bottom = bottom_at(st, ctx, y);
-    if if bottom { y > ctx.h - STRIP } else { y < STRIP } {
-        return above(st, ctx, rect(x, if bottom { ctx.h - STRIP } else { STRIP }, 0.0, 0.0), s, 4.0);
+    if if bottom { y > ctx.h - STRIP } else { y < strip(st, Edge::Top) } {
+        return above(st, ctx, rect(x, if bottom { ctx.h - STRIP } else { strip(st, Edge::Top) }, 0.0, 0.0), s, 4.0);
     }
     let top = if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y };
     rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), top.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
@@ -160,6 +209,42 @@ mod tests {
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
+    }
+    #[test]
+    fn menu_bar_reserves_the_expanded_notch_and_keeps_panels_clear() {
+        use smooth_core::config::VisualPreset;
+        let sh = shared();
+        for width in [1051., 1171., 1366., 1920., 3284.] {
+            let (mut ctx, mut st) = screen(width, 768.);
+            st.cfg.bar.hide_idle_pill = true;
+            st.cfg.menu.margin = Some(120);
+            for preset in [VisualPreset::MacBookPro, VisualPreset::LiquidGlass, VisualPreset::Custom] {
+                st.cfg.bar.visual_preset = preset;
+                for mode in Notch::ALL {
+                    st.cfg.menu.notch = *mode;
+                    for active in [false, true] {
+                        st.volume_until = active.then(|| std::time::Instant::now() + std::time::Duration::from_secs(20));
+                        let row = islands(&st, &sh, &mut ctx, None);
+                        let rail = row.iter().find(|p| p.0 == Island::Status).unwrap().1;
+                        assert_eq!((rail.x, rail.right()), (120., width - 120.));
+                        let notch = row.iter().find(|p| p.0 == Island::Pill).map(|p| p.1);
+                        assert_eq!(notch.is_some(), *mode == Notch::Always || (*mode == Notch::ActiveOnly && active));
+                        if let Some(r) = notch {
+                            assert_eq!((r.cx(), r.y), (width / 2., 0.));
+                            assert!(r.bottom() <= strip(&st, Edge::Top));
+                            assert!(r.w <= st.cfg.menu.reserve(width));
+                        }
+                        let panel = popover(&st, ctx, rail, (450., 850.));
+                        assert!(panel.y > strip(&st, Edge::Top) && panel.bottom() <= ctx.h - STRIP);
+                        for owner in [Island::Status, Island::Pill] {
+                            let row = islands(&st, &sh, &mut ctx, Some((owner, (560., 800.))));
+                            let grown = row.iter().find(|p| p.0 == owner).unwrap().1;
+                            assert!(grown.x >= rail.x && grown.right() <= rail.right() && grown.bottom() <= ctx.h - STRIP);
+                        }
+                    }
+                }
+            }
+        }
     }
     #[test]
     fn hiding_the_idle_pill_reclaims_space_but_keeps_activities_and_panels() {

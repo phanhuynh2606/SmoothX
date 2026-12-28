@@ -242,6 +242,10 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
+            if cfg.bar.menu_bar() {
+                l.pixels(tr("Blur"), cfg.menu.blur as f32, 0.0, 24.0, Slide::Blur);
+                l.toggle(tr("Highlight"), "", cfg.menu.highlight, |c| c.menu.highlight ^= true);
+            }
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.section(tr("Motion"));
@@ -255,14 +259,14 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Bar => {
             l.section(tr("Position"));
-            if matches!(cfg.bar.visual_preset, VisualPreset::SmoothX | VisualPreset::Custom) {
+            if !cfg.bar.menu_bar() {
                 l.toggle(tr("Dual Bar"), tr("Widgets and pill at the top, apps at the bottom"), cfg.bar.dual, |c| c.bar.dual ^= true);
                 if !cfg.bar.dual {
                     l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
                 }
                 l.pixels(tr("Corner radius"), cfg.bar.radius, 0.0, Bar::RADIUS_MAX, Slide::Radius);
             } else {
-                l.button(tr("Appearance"), "", tr("Custom"), Act::Open(What::Settings(Page::Look)));
+                menu_settings(l);
             }
             l.toggle(tr("Hide the pill when idle"), tr("Click the clock to open Home. Live activities still appear."), cfg.bar.hide_idle_pill, |c| c.bar.hide_idle_pill ^= true);
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
@@ -288,7 +292,9 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
             l.section(tr("Islands"));
-            l.note(tr("Drag islands along the bar to arrange them."));
+            if !cfg.bar.menu_bar() {
+                l.note(tr("Drag islands along the bar to arrange them."));
+            }
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
@@ -544,6 +550,59 @@ fn profiles(l: &mut List) {
     }
 }
 
+fn menu_settings(l: &mut List) {
+    let cfg = &l.ui.st.cfg;
+    let m = &cfg.menu;
+    let preset = cfg.bar.visual_preset;
+    let w = l.ui.ctx.w;
+    let max = m.max_margin(w);
+    l.pixels(tr("Thickness"), m.thickness as f32, 32.0, 52.0, Slide::Thickness);
+    if max > 0.0 {
+        l.pixels(tr("Margin"), m.margin(preset, w), 0.0, max, Slide::Margin(max));
+    }
+    l.pixels(tr("Corner radius"), m.radius(preset).min(m.thickness as f32 / 2.0), 0.0, (m.thickness as f32 / 2.0).min(24.0), Slide::EndRadius);
+    if preset == VisualPreset::Custom {
+        l.toggle(tr("Active app"), "", m.active_app, |c| c.menu.active_app ^= true);
+    }
+    l.section(tr("Notch"));
+    let r = l.a.cut_top(44.0).inset(0.0, 4.0);
+    if !l.dry {
+        let modes = [(tr("Off"), Notch::Off), (tr("Active only"), Notch::ActiveOnly), (tr("Always visible"), Notch::Always)]
+            .map(|(name, mode)| (name.into(), mode == m.notch, Act::Set(Rc::new(move |c| c.menu.notch = mode))));
+        l.ui.segments(r, &modes);
+    }
+    if m.notch != Notch::Off {
+        l.pixels(tr("Width"), m.width as f32, 120.0, 400.0, Slide::NotchWidth);
+        let min = m.thickness + 12;
+        l.pixels(tr("Height"), m.notch_height(), min as f32, 90.0, Slide::NotchHeight(min));
+        l.pixels(tr("Curve"), m.curve as f32, 0.0, 22.0, Slide::Curve);
+        l.toggle(tr("Music"), "", m.music, |c| c.menu.music ^= true);
+        l.toggle(tr("Timer"), "", m.timer, |c| c.menu.timer ^= true);
+        l.toggle(tr("Volume"), "", m.volume, |c| c.menu.volume ^= true);
+        l.toggle(tr("Calendar"), "", m.calendar, |c| c.menu.calendar ^= true);
+        l.toggle(tr("Notifications"), "", m.notifications, |c| c.menu.notifications ^= true);
+        l.toggle(tr("Download"), "", m.downloads, |c| c.menu.downloads ^= true);
+    }
+    l.section(tr("Islands"));
+    l.pick(tr("Clock"), "", picks!(m.clock,menu.clock;tr("Left")=>Zone::Left,tr("Center")=>Zone::Center,tr("Right")=>Zone::Right));
+    l.pick(tr("Battery"), "", picks!(m.battery,menu.battery;tr("Left")=>Zone::Left,tr("Center")=>Zone::Center,tr("Right")=>Zone::Right));
+    for &i in &cfg.bar.order {
+        if matches!(i, Island::Apps | Island::Pill | Island::ShowDesktop) {
+            continue;
+        }
+        let choices = [(tr("Left"), Zone::Left), (tr("Center"), Zone::Center), (tr("Right"), Zone::Right)].map(|(label, z)| {
+            (
+                label.into(),
+                m.zone(i) == z,
+                Act::Set(Rc::new(move |c| {
+                    c.menu.zones.insert(i, z);
+                })),
+            )
+        });
+        l.choose(if i == Island::Status { tr("Quick settings") } else { island_name(i) }, "", &choices);
+    }
+}
+
 fn appearance(l: &mut List) {
     let choices = l.a.cut_top(38.0);
     let mut row = l.a.cut_top(80.0).inset(0.0, 6.0);
@@ -573,6 +632,16 @@ fn appearance(l: &mut List) {
         let mut strip = if edge == Edge::Top { screen.cut_top(18.0) } else { screen.cut_bottom(18.0) };
         if sample.dual_bar() && edge == Edge::Bottom {
             strip = strip.center(strip.w * 0.5, strip.h);
+        }
+        if sample.menu_bar() && edge == Edge::Top {
+            let m = &ui.st.cfg.menu;
+            strip = strip.inset(m.margin(sample.visual_preset, ui.ctx.w) * 0.2, 0.0);
+            ui.p.fill(strip, m.radius(sample.visual_preset) * 0.375, ui.c.raised);
+            if m.notch == Notch::Always {
+                let notch = rect(strip.cx() - m.width as f32 * 0.15, strip.y - 5.0, m.width as f32 * 0.3, 24.0);
+                ui.p.inner(notch, |p| p.notch(m.curve as f32 * 0.3, smooth_core::color::Color::BLACK));
+            }
+            continue;
         }
         ui.p.fill(strip, sample.corner_radius() * 0.375, ui.c.raised);
         for i in -2..=2 {

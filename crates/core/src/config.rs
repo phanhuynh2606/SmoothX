@@ -51,6 +51,8 @@ choice!(
 );
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(VisualPreset { SmoothX, MacBookPro, LiquidGlass, Custom });
+choice!(Zone { Right, Left, Center });
+choice!(Notch { Always, ActiveOnly, Off });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
@@ -142,6 +144,7 @@ pub struct Config {
     pub general: General,
     pub look: Look,
     pub bar: Bar,
+    pub menu: MenuBar,
     pub home: Home,
     pub weather: WeatherCfg,
     pub search: SearchCfg,
@@ -259,7 +262,11 @@ impl Bar {
 
     // Presets overlay the profile's layout so returning to SmoothX restores it.
     pub fn dual_bar(&self) -> bool {
-        self.dual || matches!(self.visual_preset, VisualPreset::MacBookPro | VisualPreset::LiquidGlass)
+        self.dual || self.menu_bar()
+    }
+
+    pub fn menu_bar(&self) -> bool {
+        self.visual_preset != VisualPreset::SmoothX
     }
 
     pub fn corner_radius(&self) -> f32 {
@@ -401,6 +408,88 @@ impl Default for General {
         }
     }
 }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MenuBar {
+    pub thickness: u8,
+    pub margin: Option<u8>,
+    pub radius: Option<u8>,
+    pub notch: Notch,
+    pub width: u16,
+    pub height: u8,
+    pub curve: u8,
+    pub active_app: bool,
+    pub clock: Zone,
+    pub battery: Zone,
+    pub zones: BTreeMap<Island, Zone>,
+    pub music: bool,
+    pub timer: bool,
+    pub volume: bool,
+    pub calendar: bool,
+    pub notifications: bool,
+    pub downloads: bool,
+    pub blur: u8,
+    pub highlight: bool,
+}
+
+impl Default for MenuBar {
+    fn default() -> Self {
+        Self {
+            thickness: 40,
+            margin: None,
+            radius: None,
+            notch: Notch::Always,
+            width: 194,
+            height: 58,
+            curve: 14,
+            active_app: true,
+            clock: Zone::Left,
+            battery: Zone::Right,
+            zones: BTreeMap::new(),
+            music: true,
+            timer: true,
+            volume: true,
+            calendar: true,
+            notifications: true,
+            downloads: true,
+            blur: 6,
+            highlight: true,
+        }
+    }
+}
+
+impl MenuBar {
+    pub fn zone(&self, i: Island) -> Zone {
+        self.zones.get(&i).copied().unwrap_or(if matches!(i, Island::Status | Island::Tray | Island::Cpu | Island::Memory | Island::Disk | Island::Network) { Zone::Right } else { Zone::Left })
+    }
+    pub fn reserve(&self, screen: f32) -> f32 {
+        if self.notch == Notch::Off {
+            0.0
+        } else {
+            (self.width as f32).max(306.0).min((screen - 320.0).max(0.0))
+        }
+    }
+    pub fn max_margin(&self, screen: f32) -> f32 {
+        ((screen - self.reserve(screen) - 400.0) * 0.5).floor().clamp(0.0, 120.0)
+    }
+    pub fn margin(&self, preset: VisualPreset, screen: f32) -> f32 {
+        (self.margin.unwrap_or(if preset == VisualPreset::MacBookPro { 0 } else { 18 }) as f32).min(self.max_margin(screen))
+    }
+    pub fn radius(&self, preset: VisualPreset) -> f32 {
+        self.radius.unwrap_or(if preset == VisualPreset::MacBookPro { 0 } else { 21 }) as f32
+    }
+    pub fn top(&self, preset: VisualPreset) -> f32 {
+        if preset == VisualPreset::MacBookPro {
+            0.0
+        } else {
+            10.0
+        }
+    }
+    pub fn notch_height(&self) -> f32 {
+        (self.height as f32).max(self.thickness as f32 + 12.0)
+    }
+}
+
 impl Default for Look {
     fn default() -> Self {
         Self {
@@ -523,6 +612,7 @@ impl Config {
             general: section(&t, "general"),
             look: section(&t, "look"),
             bar: section(&t, "bar"),
+            menu: section(&t, "menu"),
             home: section(&t, "home"),
             weather: section(&t, "weather"),
             search: section(&t, "search"),
@@ -554,6 +644,14 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        let m = &mut self.menu;
+        m.thickness = m.thickness.clamp(32, 52);
+        m.margin = m.margin.map(|v| v.min(120));
+        m.radius = m.radius.map(|v| v.min(24));
+        m.width = m.width.clamp(120, 400);
+        m.height = m.height.clamp(46, 90);
+        m.curve = m.curve.min(22);
+        m.blur = m.blur.min(24);
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.radius = if self.bar.radius.is_finite() { self.bar.radius.clamp(0.0, Bar::RADIUS_MAX) } else { Bar::RADIUS_MAX };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };

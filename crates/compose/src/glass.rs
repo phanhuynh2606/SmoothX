@@ -41,6 +41,8 @@ pub struct GlassStyle {
     pub backdrop: Backdrop,
     pub shadow: CompositionNineGridBrush,
     pub shadow_reach: f32,
+    pub blur: f32,
+    pub highlight: bool,
 }
 
 impl GlassStyle {
@@ -55,7 +57,7 @@ impl GlassStyle {
         let nine = gfx.compositor.CreateNineGridBrush()?;
         nine.SetInsets(inset)?;
         nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
+        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, blur: 0.0, highlight: false })
     }
 }
 
@@ -92,6 +94,7 @@ pub struct Glass {
     props: CompositionPropertySet,
     backdrop: SpriteVisual,
     tint: SpriteVisual,
+    glint: SpriteVisual,
     shadow: SpriteVisual,
     rim: ShapeVisual,
     /// Clipped to the shape; its origin is the overlay's origin.
@@ -144,6 +147,11 @@ impl Glass {
             v.StartAnimation(h!("Size"), &size)?;
             body.Children()?.InsertAtTop(v)?;
         }
+        let glint = c.CreateSpriteVisual()?;
+        glint.StartAnimation(h!("Offset"), &pos3)?;
+        glint.StartAnimation(h!("Size"), &size)?;
+        glint.SetIsVisible(false)?;
+        body.Children()?.InsertAtTop(&glint)?;
         let content = c.CreateContainerVisual()?;
         body.Children()?.InsertAtTop(&content)?;
         let above = c.CreateContainerVisual()?;
@@ -170,6 +178,7 @@ impl Glass {
             props,
             backdrop,
             tint,
+            glint,
             shadow,
             rim,
             content,
@@ -209,7 +218,8 @@ impl Glass {
                     // Raw blur washes colours out; put some life back.
                     let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
                     let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
-                    let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
+                    let factory = if s.blur > 0.0 { c.CreateEffectFactory(&Effect::blur(fx.cast()?, s.blur)).or_else(|_| c.CreateEffectFactory(&fx))? } else { c.CreateEffectFactory(&fx)? };
+                    let brush = factory.CreateBrush()?;
                     brush.SetSourceParameter(h!("behind"), &behind)?;
                     self.backdrop.SetBrush(&brush)?;
                 } else {
@@ -247,10 +257,18 @@ impl Glass {
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
         self.tint.SetBrush(&tint)?;
 
+        self.glint.SetIsVisible(false)?;
+        if s.highlight && !matches!(s.backdrop, Backdrop::Solid) {
+            let light = c.CreateLinearGradientBrush()?;
+            for (offset, alpha) in [(0.0, 0.0), (0.5, 0.105), (1.0, 0.0)] {
+                light.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(offset, ui_color(Color::WHITE.alpha(alpha)))?)?;
+            }
+            self.glint.SetBrush(&light)?;
+        }
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(if s.highlight { Color::WHITE.alpha(0.54) } else { p.rim }))?)?;
         rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
         self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
 
@@ -258,6 +276,24 @@ impl Glass {
         let r = s.shadow_reach;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+    }
+
+    /// Only move the gradient, never repaint the content on pointer movement.
+    pub fn highlight(&self, at: Option<f32>) -> Result<()> {
+        if let Some(x) = at {
+            let brush = self.glint.Brush()?.cast::<CompositionLinearGradientBrush>()?;
+            let span = 140.0 / self.target().rect.w.max(1.0);
+            brush.SetStartPoint(Vector2 { X: x - span, Y: 0.0 })?;
+            brush.SetEndPoint(Vector2 { X: x + span, Y: 0.0 })?;
+        }
+        self.glint.SetIsVisible(at.is_some())
+    }
+
+    pub fn show_backing(&self, on: bool) -> Result<()> {
+        self.shadow.SetIsVisible(on)?;
+        self.rim.SetIsVisible(on)?;
+        self.tint.SetIsVisible(on)?;
+        self.backdrop.SetIsVisible(on)
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {

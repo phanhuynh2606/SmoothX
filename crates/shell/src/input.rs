@@ -138,7 +138,7 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
-                    (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
+                    (Slot::Bar(i), None) if far > ISLAND_DRAG && !(self.st.cfg.bar.menu_bar() && *i == Island::Status) && *i != Island::Pill && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
                         self.hide_tip();
@@ -226,6 +226,20 @@ impl App {
         let win = self.screens[n].input;
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).filter(|(s, _)| self.shown.menu.is_none() || *s == Slot::Menu).map(|(s, p)| (win, s, p));
         self.pointer = at.map(|(x, y)| (win, x, y));
+        if self.st.cfg.bar.menu_bar() && self.st.cfg.menu.highlight && self.st.look.transparency && !self.motion.reduced {
+            let screen = &self.screens[n];
+            let current = hit.map(|(_, slot, _)| slot);
+            if let Some((_, slot, _)) = self.hover.filter(|(w, s, _)| *w == win && Some(*s) != current) {
+                if let Some(f) = screen.surface(slot) {
+                    let _ = f.glass.highlight(None);
+                }
+            }
+            if let (Some(f), Some((x, _))) = (current.and_then(|s| screen.surface(s)), at) {
+                if f.what != What::Island(Island::Pill) && self.st.cfg.look.glass != smooth_core::config::Glass::Solid {
+                    let _ = f.glass.highlight(Some((x - f.rect.x) / f.rect.w.max(1.0)));
+                }
+            }
+        }
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
         if hit == self.hover {
             if let (true, Some((x, _))) = (over_apps, at) {
@@ -413,6 +427,9 @@ impl App {
     }
     /// The glass gives way a little under the finger.
     fn squeeze(&mut self, n: usize, slot: Slot, down: bool) {
+        if self.st.cfg.bar.menu_bar() && matches!(slot, Slot::Bar(Island::Pill | Island::Status)) {
+            return;
+        }
         let on = if down { self.motion.feedback() } else { self.motion.bounce() };
         let island = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(i)) if *i != Island::Apps);
         // Letting go always counts, whatever the island has become since.
@@ -550,6 +567,13 @@ impl App {
                 }
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Thickness => self.set(|c| c.menu.thickness = (32.0 + 20.0 * v).round() as u8),
+            Slide::Margin(max) => self.set(|c| c.menu.margin = Some((max * v).round() as u8)),
+            Slide::EndRadius => self.set(|c| c.menu.radius = Some(((c.menu.thickness as f32 / 2.0).min(24.0) * v).round() as u8)),
+            Slide::NotchWidth => self.set(|c| c.menu.width = (120.0 + 280.0 * v).round() as u16),
+            Slide::NotchHeight(min) => self.set(|c| c.menu.height = (*min as f32 + (90 - min) as f32 * v).round() as u8),
+            Slide::Curve => self.set(|c| c.menu.curve = (22.0 * v).round() as u8),
+            Slide::Blur => self.set(|c| c.menu.blur = (24.0 * v).round() as u8),
             Slide::Radius => self.set(|c| c.bar.radius = (Bar::RADIUS_MAX * v).round()),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
