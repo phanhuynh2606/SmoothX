@@ -629,3 +629,6 @@ Shared across monitors = Für alle Bildschirme übernehmen
 Icon = Symbol
 Label = Beschriftung
 Compact = Kompakt
+Control Center = Kontrollzentrum
+Overrides Windows shortcuts = Überschreibt Windows-Tastenkürzel
+Restore Windows shortcuts = Windows-Kürzel wiederherstellen

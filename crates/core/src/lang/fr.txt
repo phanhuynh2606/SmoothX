@@ -629,3 +629,6 @@ Shared across monitors = Réglages communs aux écrans
 Icon = Icône
 Label = Libellé
 Compact = Compact
+Control Center = Centre de contrôle
+Overrides Windows shortcuts = Remplace les raccourcis Windows
+Restore Windows shortcuts = Rétablir les raccourcis Windows

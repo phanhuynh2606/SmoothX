@@ -18,6 +18,18 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
+fn selection(current: usize, by: isize, count: usize) -> usize {
+    (current as isize + by).rem_euclid(count.max(1) as isize) as usize
+}
+
+#[test]
+fn keyboard_selection_wraps_both_ways_and_handles_empty_results() {
+    assert_eq!(selection(0, -1, 5), 4);
+    assert_eq!(selection(4, 1, 5), 0);
+    assert_eq!(selection(0, 1, 0), 0);
+    assert_eq!(selection(2, 4, 10), 6);
+}
+
 /// What the held mouse button is doing. Screens are given by their input window.
 pub enum Grab {
     None,
@@ -492,7 +504,7 @@ impl App {
                     Button::Left => self.act(spot.act, at),
                     Button::Right => {
                         // The menu is about this one, so the card next to the results should be too.
-                        if let Act::Result(i) = spot.act {
+                        if let Act::Result(i, _) = spot.act {
                             self.st.selected = i;
                             self.dirty |= topic::SEARCH;
                         }
@@ -729,6 +741,15 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
+        if slot == Slot::Sheet && self.panel() == Some(&What::Start(Launcher::Launchpad)) {
+            self.turned += delta;
+            if self.turned.abs() >= 120 {
+                let k = if self.turned > 0 { VK_PRIOR } else { VK_NEXT };
+                self.turned %= 120;
+                self.launchpad_key(k, false);
+            }
+            return;
+        }
         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
         if bar {
             // Fine wheels send many small steps.
@@ -767,7 +788,7 @@ impl App {
     /// The field that has the caret when nothing else does.
     fn home_field(&self) -> Option<Field> {
         match self.panel()? {
-            What::Start => Some(Field::Search),
+            What::Start(_) => Some(Field::Search),
             What::Clips => Some(Field::Clips),
             What::Widget(Island::Notes) if matches!(self.st.memo_view, MemoView::Write(_)) => Some(Field::Memo),
             _ => None,
@@ -933,7 +954,14 @@ impl App {
     pub fn edited(&mut self, f: Field) {
         match f {
             Field::Search => {
-                (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
+                self.st.revision += 1;
+                if self.panel() == Some(&What::Start(Launcher::Launchpad)) {
+                    self.st.selected = 0;
+                    self.dirty |= topic::SEARCH;
+                    return;
+                }
+                let classic = self.panel() == Some(&What::Start(Launcher::Start));
+                (self.st.results, self.st.selected) = (crate::search::query_hits(&self.st, self.st.draft(f), classic), 0);
                 self.later(Tick::Files, 120);
                 self.dirty |= topic::SEARCH;
             }
@@ -942,6 +970,43 @@ impl App {
             Field::Clips => self.first_clip(),
             _ => {}
         }
+    }
+
+    fn launchpad_key(&mut self, k: VIRTUAL_KEY, shift: bool) -> bool {
+        use crate::views::start::{apps, grid};
+        if !matches!(k, VK_TAB | VK_RIGHT | VK_LEFT | VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT | VK_RETURN | VK_APPS | VK_F10) {
+            return false;
+        }
+        let Some((n, _)) = self.front() else { return false };
+        let (cols, rows) = grid(self.screens[n].ctx);
+        let ids = apps(&self.st);
+        if ids.is_empty() {
+            return true;
+        }
+        let i = self.st.selected.min(ids.len() - 1);
+        let size = cols * rows;
+        self.st.selected = match k {
+            VK_RETURN | VK_APPS | VK_F10 => {
+                let id = ids[i].clone();
+                let a = if k == VK_RETURN { Act::Launch(id) } else { Act::Open(What::Menu(Menu::GridApp(id))) };
+                self.act(a, self.keyboard());
+                return true;
+            }
+            VK_PRIOR | VK_NEXT => selection(i / size, if k == VK_PRIOR { -1 } else { 1 }, ids.len().div_ceil(size)) * size,
+            _ => selection(
+                i,
+                match k {
+                    VK_UP => -(cols as isize),
+                    VK_DOWN => cols as isize,
+                    VK_LEFT => -1,
+                    VK_TAB if shift => -1,
+                    _ => 1,
+                },
+                ids.len(),
+            ),
+        };
+        self.dirty |= topic::SEARCH;
+        true
     }
 
     // The keyboard.
@@ -960,9 +1025,23 @@ impl App {
             return;
         }
         let menu = self.shown.menu.is_some();
-        let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
+        if !menu && self.focus.is_none() && self.panel() == Some(&What::Start(Launcher::Launchpad)) && self.launchpad_key(k, shift) {
+            return;
+        }
+        let spotlight = self.panel() == Some(&What::Start(Launcher::Spotlight));
+        let searching = matches!(self.panel(), Some(What::Start(_))) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
+            VK_LEFT | VK_BACK if !menu && matches!(self.panel(),Some(What::Quick(q)) if *q != Quick::Main) && self.st.field.is_none() => {
+                self.open(What::Quick(Quick::Main), Some(self.keyboard().monitor), None);
+                return;
+            }
+            VK_LEFT | VK_BACK if spotlight && !searching && !menu => return self.close(true),
+            VK_TAB if spotlight && !menu && searching => {
+                self.st.selected = selection(self.st.selected, if shift { -1 } else { 1 }, self.st.results.len().min(crate::views::start::ROWS));
+                self.dirty |= topic::SEARCH;
+                return;
+            }
             VK_ESCAPE => {
                 match self.st.field {
                     Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
@@ -985,7 +1064,7 @@ impl App {
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
                 let n = self.st.results.len().min(crate::views::start::ROWS);
                 if n > 0 {
-                    self.st.selected = (self.st.selected + if k == VK_UP { n - 1 } else { 1 }) % n;
+                    self.st.selected = selection(self.st.selected, if k == VK_UP { -1 } else { 1 }, n);
                     self.dirty |= topic::SEARCH;
                 }
                 return;
@@ -1211,8 +1290,8 @@ impl App {
             }
         };
         match k {
-            Key::Win => toggle(self, What::Start, true),
-            Key::Search => toggle(self, What::Start, false),
+            Key::Win => toggle(self, What::Start(self.st.cfg.search.win), true),
+            Key::Search => toggle(self, What::Start(self.st.cfg.search.shortcut), false),
             Key::Clips => toggle(self, What::Clips, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
@@ -1515,7 +1594,7 @@ mod tests {
 
     #[test]
     fn a_key_opens_its_panel_where_the_pointer_is() {
-        let (start, home, clips) = (What::Start, What::Home, What::Clips);
+        let (start, home, clips) = (What::Start(Launcher::Start), What::Home, What::Clips);
         assert_eq!(answer(None, &start, 1, true), Answer::Open);
         assert_eq!(answer(Some((&start, 1)), &start, 1, true), Answer::Close);
         assert_eq!(answer(Some((&start, 1)), &start, 2, true), Answer::Move);

@@ -631,3 +631,6 @@ Shared across monitors = 所有顯示器共用
 Icon = 圖示
 Label = 標籤
 Compact = 精簡
+Control Center = 控制中心
+Overrides Windows shortcuts = 正在覆寫 Windows 快速鍵
+Restore Windows shortcuts = 還原 Windows 快速鍵

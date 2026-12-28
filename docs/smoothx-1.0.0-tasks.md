@@ -100,15 +100,15 @@ Ba mẫu đầu là ưu tiên của 0.7. Các mẫu còn lại dùng chung bộ 
 
 Dùng lại dữ liệu, lệnh và quyền truy cập của Quick Settings, Start và Search. Mỗi bảng mới cần có đường quay về giao diện cũ và trả focus cho đúng cửa sổ.
 
-- [ ] **09-01** Dựng Control Center từ Quick Settings. Gom Wi‑Fi, Bluetooth, âm thanh, độ sáng, nguồn, chế độ tập trung và điều khiển nhạc thành các ô có thể sắp xếp hoặc ẩn. Hiển thị đúng trạng thái thiết bị.
-- [ ] **09-02** Mở chi tiết mạng, đầu ra âm thanh và mixer. Độ sáng chỉ tác động lên màn hình đang chọn. Khi thiết bị hoặc API không khả dụng, ẩn điều khiển hoặc mở đúng trang Windows Settings.
-- [ ] **09-03** Mở Control Center từ cụm trạng thái và phím tắt hiện có khi đã bật. Căn panel theo màn hình được bấm, đóng bằng Esc hoặc bấm ra ngoài, thử cả Dock dọc và toàn màn hình.
-- [ ] **09-04** Thêm kiểu Spotlight với ô nhập nổi giữa màn hình. Dùng kết quả ứng dụng, cài đặt, file, phép tính và lệnh hẹn giờ từ Search. Tôn trọng tùy chọn tắt tìm file và hiển thị file gần đây.
-- [ ] **09-05** Hoàn thiện chọn kết quả bằng bàn phím, mở, quay lại và hủy. Thử tiếng Việt có dấu, IME, tên dài, kết quả đến muộn và trường hợp không tìm thấy. Không chạy nhầm kết quả cũ khi gõ nhanh.
-- [ ] **09-06** Thêm Launchpad dạng lưới từ danh sách ứng dụng hiện có. Cho tìm, chuyển trang, sắp xếp, ghim và mở bằng chuột hoặc bàn phím. Đổi số cột theo diện tích thật. Giữ các ứng dụng đã ghim trong Start.
-- [ ] **09-07** Cho chọn mở Start hiện tại, Spotlight hoặc Launchpad từ vị trí được hỗ trợ. Phát hiện trùng phím tắt và cho trả phím về Windows. Kiểm tra phím Windows, Win+A, Win+S và Alt+Tab theo cấu hình người dùng.
-- [ ] **09-08** Thử đọc menu ứng dụng đang hoạt động qua API công khai khi có hỗ trợ. Chỉ hiện lệnh có thể gọi đúng trên cửa sổ hiện tại. Khi ứng dụng không cung cấp menu, giữ tên ứng dụng và menu SmoothX. Kiểm tra đổi focus trước lúc thực thi.
-- [ ] **09-09** Đồng bộ giao diện Bảng chính, Ghi chú, thông báo và menu ngữ cảnh với mẫu đang dùng. Kiểm tra chữ dài, độ tương phản, thanh cuộn, soạn nhiều dòng và lưu bằng Ctrl+Enter trên dữ liệu mẫu.
+- [x] **09-01** Dựng Control Center từ Quick Settings. Gom Wi‑Fi, Bluetooth, âm thanh, độ sáng, nguồn, chế độ tập trung và điều khiển nhạc thành các ô có thể sắp xếp hoặc ẩn. Hiển thị đúng trạng thái thiết bị.
+- [x] **09-02** Mở chi tiết mạng, đầu ra âm thanh và mixer. Độ sáng chỉ tác động lên màn hình đang chọn. Khi thiết bị hoặc API không khả dụng, ẩn điều khiển hoặc mở đúng trang Windows Settings.
+- [x] **09-03** Mở Control Center từ cụm trạng thái và phím tắt hiện có khi đã bật. Căn panel theo màn hình được bấm, đóng bằng Esc hoặc bấm ra ngoài, thử cả Dock dọc và toàn màn hình.
+- [x] **09-04** Thêm kiểu Spotlight với ô nhập nổi giữa màn hình. Dùng kết quả ứng dụng, cài đặt, file, phép tính và lệnh hẹn giờ từ Search. Tôn trọng tùy chọn tắt tìm file và hiển thị file gần đây.
+- [x] **09-05** Hoàn thiện chọn kết quả bằng bàn phím, mở, quay lại và hủy. Thử tiếng Việt có dấu, IME, tên dài, kết quả đến muộn và trường hợp không tìm thấy. Không chạy nhầm kết quả cũ khi gõ nhanh.
+- [x] **09-06** Thêm Launchpad dạng lưới từ danh sách ứng dụng hiện có. Cho tìm, chuyển trang, sắp xếp, ghim và mở bằng chuột hoặc bàn phím. Đổi số cột theo diện tích thật. Giữ các ứng dụng đã ghim trong Start.
+- [x] **09-07** Cho chọn mở Start hiện tại, Spotlight hoặc Launchpad từ vị trí được hỗ trợ. Phát hiện trùng phím tắt và cho trả phím về Windows. Kiểm tra phím Windows, Win+A, Win+S và Alt+Tab theo cấu hình người dùng.
+- [x] **09-08** Thử đọc menu ứng dụng đang hoạt động qua API công khai khi có hỗ trợ. Chỉ hiện lệnh có thể gọi đúng trên cửa sổ hiện tại. Khi ứng dụng không cung cấp menu, giữ tên ứng dụng và menu SmoothX. Kiểm tra đổi focus trước lúc thực thi.
+- [x] **09-09** Đồng bộ giao diện Bảng chính, Ghi chú, thông báo và menu ngữ cảnh với mẫu đang dùng. Kiểm tra chữ dài, độ tương phản, thanh cuộn, soạn nhiều dòng và lưu bằng Ctrl+Enter trên dữ liệu mẫu.
 
 **Nghiệm thu 0.9** — Mở, dùng và đóng từng bảng bằng chuột lẫn bàn phím. Thử trên ứng dụng có và không có menu truy cập được. Không giữ phím hoặc focus sau khi đóng, không kích hoạt lại các nguồn dữ liệu đã tắt.
 
@@ -189,6 +189,6 @@ Lần đo tham khảo trước đây của bản thử SmoothX là **14,97 MiB P
 | --- | ---: | --- | --- |
 | 0.7.0 | 16/16 | Nghiệm thu nội bộ xong (`target/fast/smoothx.exe`), 300 test qua (3 ignored), 39 PNG + 6 lượt `--try` UIA; compositor chạy `GaussianBlur`/tint/rim/glint/shadow (`DisplacementMap` không hỗ trợ `0x80070057` → fallback viền sáng + blur, Solid khi tắt transparency); Notes/greeting/AI nguyên vẹn | Chưa có monitor phụ vật lý & đo A/B GPU refraction (không hỗ trợ) |
 | 0.8.0 | 14/14 | Nghiệm thu nội bộ xong (`target/fast/smoothx.exe`), 313 test qua (3 ignored), 3 cạnh Dock + 16–80 px overflow + custom icon + trace nảy thật 3 cạnh về `offset=(0,0) scale=(1,1) active=0 pending=false` + kéo widget Esc + override đa màn hình; Notes/greeting/AI nguyên vẹn | Chưa hotplug phần cứng đa màn hình thật & đo profiler idle |
-| 0.9.0 | 0/9 | Chưa triển khai | — |
+| 0.9.0 | 9/9 | Nghiệm thu nội bộ xong (`target/fast/smoothx.exe`), 320 test qua (3 ignored), 22 PNG + 3 lượt `--try` (Control Center + mixer, Spotlight tiếng Việt + chống kết quả cũ, Launchpad phân trang, UIA menu ứng dụng + fallback, Ctrl+Enter 5 Notes + Esc trả focus); Notes/greeting/AI nguyên vẹn | Chưa thử brightness phần cứng, đa màn hình vật lý & IME Việt thật |
 | 1.0.0 | 0/21 | Chưa triển khai | — |
 | Kiểm tra chung | 0/6 | Lặp lại theo mốc, cập nhật kết quả gần nhất | — |

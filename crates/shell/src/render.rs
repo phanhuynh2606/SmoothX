@@ -59,7 +59,12 @@ pub fn run(args: &[String]) -> Result<()> {
                 st.cfg.ai.claude = false;
                 st.cfg.alerts.agents = Agents::Off;
                 st.code = None;
-                st.track = None;
+                if !has("media") {
+                    st.track = None;
+                }
+                if has("app-menu") {
+                    st.app_menu = ["File", "Edit", "View", "Help"].into_iter().enumerate().map(|(i, name)| os::wins::MenuItem { pid: 1, index: i as i32, name: name.into() }).collect();
+                }
                 st.events.clear();
                 st.own.clear();
                 if has("timer") {
@@ -175,11 +180,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "widget-notes" | "note-edit" | "note-delete" => {
             let now = os::util::now();
             st.memos = [
-                ("SmoothX\n• Dual Bar\n• Dynamic Island\n• Developer Mode", 180),
-                ("Design review\nAurora, Glacier, Rose, Onyx", 1200),
-                ("Rust\ncargo test --workspace", 7800),
-                ("Workshop\nRoom 302 · 14:30", 10800),
-                ("GitHub\nReview pull requests", 86400),
+                ("Ghi chú mẫu 1\nCà phê ☕ 東京 1\nĐánh giá thiết kế, độ tương phản và cách xuống dòng tự động khi nội dung dài hơn chiều rộng của khung soạn thảo.", 180),
+                ("Ghi chú mẫu 2\nCà phê ☕ 東京 2", 1200),
+                ("Ghi chú mẫu 3\nCà phê ☕ 東京 3", 7800),
+                ("Ghi chú mẫu 4\nCà phê ☕ 東京 4", 10800),
+                ("Ghi chú mẫu 5\nCà phê ☕ 東京 5", 86400),
             ]
             .into_iter()
             .map(|(text, age)| smooth_core::store::Memo { text: text.into(), at: now - age })
@@ -224,12 +229,38 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = Tab::Notes;
             What::Home
         }
-        "start" => What::Start,
+        "launchpad" => {
+            st.selected = 0;
+            let base = st.apps.clone();
+            for i in 1..9 {
+                for mut a in base.clone() {
+                    a.name = format!("{} {i}", a.name);
+                    a.id = format!("{}-{i}", a.id);
+                    st.apps.push(a);
+                }
+            }
+            st.field = Some(Field::Search);
+            What::Start(Launcher::Launchpad)
+        }
+        "spotlight" | "spotlight-calc" | "spotlight-empty" => {
+            st.selected = 0;
+            let q = match name {
+                "spotlight-calc" => "(215+35)*4",
+                "spotlight-empty" => "xyz987654321",
+                _ => "ghi chú",
+            };
+            st.apps[6].name = "Ghi chú · Tiếng Việt".into();
+            st.drafts.insert(Field::Search, TextBox::new(q));
+            st.field = Some(Field::Search);
+            st.results = crate::search::query_hits(st, q, false);
+            What::Start(Launcher::Spotlight)
+        }
+        "start" => What::Start(Launcher::Start),
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);
             st.results = crate::search::results(st, "no");
-            What::Start
+            What::Start(Launcher::Start)
         }
         "code" => What::Code,
         "update" | "updating" | "updated" | "stuck" => {
@@ -282,6 +313,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Windows(id.into())
         }
         "carried" => What::Carried(61),
+        "control" => {
+            st.cfg.menu.control_center = true;
+            What::Quick(Quick::Main)
+        }
         "quick" => What::Quick(Quick::Main),
         "tray-quick" | "tray-pins" | "tray-bar" => {
             for (id, label) in [
@@ -589,6 +624,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, width: f32, heigh
     let (w, h) = match list.first() {
         None if st.cfg.bar.dual_bar() => (ctx.w, ctx.h),
         None => (1920.0, 130.0),
+        Some(What::Start(Launcher::Spotlight)) => (ctx.w, ctx.h),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
             (s.0 + 80.0, s.1 + 80.0)
@@ -613,7 +649,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, width: f32, heigh
                 }
             }
             Some(x) => {
-                let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
+                let r = if *x == What::Start(Launcher::Spotlight) { layout::middle(ctx, views::size(st, sh, ctx, x)) } else { rect(40.0, 40.0, w - 80.0, h - 80.0) };
                 glass(p, st, r, views::radius(st, x, r.h));
                 view(p, st, ctx, x, r);
             }

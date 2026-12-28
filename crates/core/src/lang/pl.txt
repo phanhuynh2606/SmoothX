@@ -628,3 +628,6 @@ Shared across monitors = Wspólne dla wszystkich ekranów
 Icon = Ikona
 Label = Etykieta
 Compact = Widok zwarty
+Control Center = Centrum sterowania
+Overrides Windows shortcuts = Zastępuje skróty Windows
+Restore Windows shortcuts = Przywróć skróty Windows

@@ -631,3 +631,6 @@ Shared across monitors = Compartir entre monitores
 Icon = Icono
 Label = Etiqueta
 Compact = Compacto
+Control Center = Centro de control
+Overrides Windows shortcuts = Sustituye atajos de Windows
+Restore Windows shortcuts = Restaurar atajos de Windows

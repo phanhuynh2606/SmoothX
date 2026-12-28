@@ -39,6 +39,18 @@ impl App {
         }
         match a {
             Act::None | Act::Slide(_) => {}
+            Act::AppMenu(h, item) => {
+                let front = wins::foreground();
+                if self.st.active == h && self.st.app_menu.contains(&item) && (front == h || self.screens.iter().any(|s| s.input == front)) {
+                    self.close(false);
+                    if front != h {
+                        wins::front(h);
+                    }
+                    if wins::foreground() == h {
+                        jobs::app_menu(&self.link, h, Some(item));
+                    }
+                }
+            }
             Act::TestBounce => {
                 self.starts(SAMPLE);
             }
@@ -286,7 +298,14 @@ impl App {
             }
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
-            Act::Result(i) => {
+            Act::SelectApp(i) => {
+                self.st.selected = i;
+                self.dirty |= topic::SEARCH;
+            }
+            Act::Result(i, revision) => {
+                if revision != self.st.revision {
+                    return;
+                }
                 if let Some(h) = self.st.results.get(i).cloned() {
                     self.act(h.act, at);
                 }
@@ -534,7 +553,7 @@ impl App {
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
-        if self.panel() == Some(&What::Start) {
+        if matches!(self.panel(), Some(What::Start(_))) {
             self.close(true);
         }
     }

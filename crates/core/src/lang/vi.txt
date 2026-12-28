@@ -632,3 +632,6 @@ Shared across monitors = Dùng chung cho mọi màn hình
 Icon = Biểu tượng
 Label = Nhãn
 Compact = Thu gọn
+Control Center = Trung tâm điều khiển
+Overrides Windows shortcuts = Đang thay thế phím tắt Windows
+Restore Windows shortcuts = Trả phím tắt cho Windows

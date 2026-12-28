@@ -628,3 +628,6 @@ Shared across monitors = Общие настройки мониторов
 Icon = Значок
 Label = Подпись
 Compact = Компактно
+Control Center = Пункт управления
+Overrides Windows shortcuts = Заменяет сочетания клавиш Windows
+Restore Windows shortcuts = Вернуть сочетания Windows

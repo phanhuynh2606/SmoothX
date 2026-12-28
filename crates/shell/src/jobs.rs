@@ -22,6 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    AppMenu(isize, Vec<os::wins::MenuItem>),
     LaunchFailed(String, u64),
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
@@ -51,7 +52,7 @@ pub enum Msg {
     Pins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
     Recent(Vec<(String, String)>),
-    Files(String, Vec<os::files::Hit>),
+    Files(u64, Vec<os::files::Hit>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
     Events(Vec<Event>),
@@ -299,8 +300,28 @@ pub fn wallpapers(link: &Link) {
     thread("wallpapers", move || link.send(Msg::Wallpapers(os::wallpaper::choices(60))));
 }
 
+// A stalled provider must neither block the UI nor spawn unbounded workers.
+pub fn app_menu(link: &Link, h: isize, invoke: Option<os::wins::MenuItem>) {
+    static BUSY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if BUSY.fetch_add(1, SeqCst) >= 2 {
+        BUSY.fetch_sub(1, SeqCst);
+        return;
+    }
+    let deadline = Instant::now() + Duration::from_millis(350);
+    let link = link.clone();
+    if !os::util::try_thread("app-menu", move || {
+        let menu = os::wins::app_menu(h, invoke.as_ref(), deadline).unwrap_or_default();
+        BUSY.fetch_sub(1, SeqCst);
+        if invoke.is_none() && Instant::now() < deadline && os::wins::foreground() == h {
+            link.send(Msg::AppMenu(h, menu));
+        }
+    }) {
+        BUSY.fetch_sub(1, SeqCst);
+    }
+}
+
 static QUERY: AtomicU64 = AtomicU64::new(0);
-pub fn files(link: &Link, query: String) {
+pub fn files(link: &Link, query: String, revision: u64) {
     let link = link.clone();
     let turn = QUERY.fetch_add(1, SeqCst) + 1;
     thread("files", move || {
@@ -309,13 +330,13 @@ pub fn files(link: &Link, query: String) {
         let current = || QUERY.load(SeqCst) == turn;
         let mut hits = os::files::search(&query, MAX).unwrap_or_default();
         if current() {
-            link.send(Msg::Files(query.clone(), hits.clone()));
+            link.send(Msg::Files(revision, hits.clone()));
         }
         if hits.len() < MAX && current() {
             let more = os::files::elsewhere(&query, MAX - hits.len());
             if !more.is_empty() && current() {
                 hits.extend(more);
-                link.send(Msg::Files(query, hits));
+                link.send(Msg::Files(revision, hits));
             }
         }
     });

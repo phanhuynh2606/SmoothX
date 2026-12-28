@@ -15,6 +15,11 @@ macro_rules! choice {
     };
 }
 
+choice!(Launcher { Start, Spotlight, Launchpad });
+choice!(
+    #[derive(Hash)]
+    Tile { Wifi, Bluetooth, Sound, Brightness, Power, Focus, Media }
+);
 choice!(Edge { Bottom, Top });
 choice!(DockEdge { Bottom, Left, Right });
 choice!(Indicator { Auto, Dot, Pill, Hidden });
@@ -417,6 +422,10 @@ pub struct WeatherCfg {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchCfg {
+    pub order: Vec<String>,
+    pub button: Launcher,
+    pub win: Launcher,
+    pub shortcut: Launcher,
     pub engine: Engine,
     pub files: bool,
     pub recent: bool,
@@ -470,6 +479,17 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
+impl General {
+    pub fn system_shortcuts(&self) -> bool {
+        self.win_key || self.alt_tab || self.media_keys || self.clips_key
+    }
+    pub fn restore_shortcuts(&mut self) {
+        self.win_key = false;
+        self.alt_tab = false;
+        self.media_keys = false;
+        self.clips_key = false;
+    }
+}
 impl Default for General {
     fn default() -> Self {
         Self {
@@ -491,6 +511,8 @@ impl Default for General {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MenuBar {
+    pub control_center: bool,
+    pub tiles: Vec<Tile>,
     pub thickness: u8,
     pub margin: Option<u8>,
     pub radius: Option<u8>,
@@ -518,6 +540,8 @@ pub struct MenuBar {
 impl Default for MenuBar {
     fn default() -> Self {
         Self {
+            control_center: false,
+            tiles: Tile::ALL.to_vec(),
             thickness: 40,
             margin: None,
             radius: None,
@@ -661,7 +685,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { order: Vec::new(), button: Launcher::Start, win: Launcher::Start, shortcut: Launcher::Start, engine: Engine::Google, files: true, recent: true, all_apps: true }
     }
 }
 impl Default for Alerts {
@@ -753,6 +777,8 @@ impl Config {
             self.general.language = crate::i18n::AUTO.into();
         }
         let mut seen = std::collections::HashSet::new();
+        let mut tiles = std::collections::HashSet::new();
+        self.menu.tiles.retain(|i| tiles.insert(*i));
         self.bar.order.retain(|i| seen.insert(*i));
         for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
             if !self.bar.order.contains(&must) {

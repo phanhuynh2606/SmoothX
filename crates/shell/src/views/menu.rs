@@ -71,11 +71,25 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
-        Menu::StartApp(id) => {
+        Menu::GridApp(id) | Menu::StartApp(id) => {
             let [run, pins, gone] = search::with_app(st, id);
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Launch(id.clone()))];
             v.extend(run.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
             v.push(None);
+            if matches!(m, Menu::GridApp(_)) {
+                let pins = super::start::pinned(st);
+                let pinned = pins.contains(id);
+                let order = if pinned { pins } else { super::start::unpinned(st, &pins).into_iter().map(|a| a.id.clone()).collect() };
+                if let Some(pos) = order.iter().position(|p| p == id) {
+                    for (glyph, title, to) in [(g::LEFT, tr("Previous"), pos.saturating_sub(1)), (g::RIGHT, tr("Next"), pos + 1)] {
+                        if to != pos && to < order.len() {
+                            let mut reordered = order.clone();
+                            reordered.swap(pos, to);
+                            v.push(i(glyph, title, Act::Set(std::rc::Rc::new(move |c| if pinned { c.bar.start_pins = Some(reordered.clone()) } else { c.search.order = reordered.clone() }))));
+                        }
+                    }
+                }
+            }
             v.extend(pins.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
             if !gone.is_empty() {
                 v.push(None);
@@ -168,12 +182,13 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     let v = items(st, ctx.monitor, m);
     let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
     let w = w.fold(120.0, f32::max).min(320.0);
-    (w.ceil() + 68.0, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 14.0)
+    (w.ceil() + 68.0, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + super::panel_pad(st) - 4.)
 }
 
 pub fn draw(ui: &mut Ui, m: &Menu) {
     let c = ui.c;
-    let mut a = ui.p.area().inset(7.0, 7.0);
+    let pad = super::panel_pad(ui.st) * 0.5 - 2.;
+    let mut a = ui.p.area().inset(pad, pad);
     for i in items(ui.st, ui.ctx.monitor, m) {
         let Some(i) = i else {
             let r = a.cut_top(GAP);

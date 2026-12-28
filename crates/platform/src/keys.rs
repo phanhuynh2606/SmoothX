@@ -445,6 +445,18 @@ mod tests {
     const TAB: u16 = VK_TAB.0;
 
     #[test]
+    fn launcher_and_quick_keys_return_to_windows_together() {
+        for (vk, key) in [(0x41, Key::Quick), (0x53, Key::Search)] {
+            let chord = [(LWIN, true), (vk, true), (vk, false), (LWIN, false)];
+            let on = run(&mut Machine::default(), &ALL, &chord);
+            assert_eq!(on[1].key, Some(key));
+            assert!(on[1].swallow && on[3].key.is_none());
+            let off = On { win: false, alt_tab: false, ..ALL };
+            assert!(run(&mut Machine::default(), &off, &chord).iter().all(|v| !v.swallow && v.key.is_none()));
+            assert!(run(&mut Machine::default(), &off, &[(ALT, true), (TAB, true), (TAB, false), (ALT, false)]).iter().all(|v| !v.swallow && v.key.is_none()));
+        }
+    }
+    #[test]
     fn win_alone_opens_start_and_hides_it_from_windows() {
         let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (LWIN, true), (LWIN, false)]);
         assert_eq!(v[2], Verdict { swallow: false, mask: true, key: Some(Key::Win) });

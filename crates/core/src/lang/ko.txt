@@ -630,3 +630,6 @@ Shared across monitors = 모든 모니터에서 공유
 Icon = 아이콘
 Label = 레이블
 Compact = 간결하게
+Control Center = 제어 센터
+Overrides Windows shortcuts = Windows 단축키를 재정의함
+Restore Windows shortcuts = Windows 단축키 복원

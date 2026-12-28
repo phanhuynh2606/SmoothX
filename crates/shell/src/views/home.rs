@@ -9,7 +9,7 @@ use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
-const PAD: f32 = 18.0;
+
 const LIST: f32 = 186.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
@@ -40,7 +40,7 @@ fn agenda_height(st: &State) -> f32 {
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
-    let mut y = PAD + 50.0 + 12.0;
+    let mut y = super::panel_pad(st) + 50.0 + 12.0;
     if h.media && st.track.is_some() {
         y += 116.0 + 10.0;
     }
@@ -51,7 +51,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         y += 36.0 + 10.0 + LIST + 10.0;
     }
     if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + super::panel_pad(st) - 4.0;
     }
     (W, y.min(ctx.h - 24.0))
 }
@@ -59,7 +59,8 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let h = &st.cfg.home;
-    let mut a = ui.p.area().inset(PAD, PAD);
+    let pad = super::panel_pad(st);
+    let mut a = ui.p.area().inset(pad, pad);
     let mut head = a.cut_top(50.0);
     a.cut_top(12.0);
     let set = head.cut_right(36.0);

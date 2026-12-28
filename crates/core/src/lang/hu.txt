@@ -629,3 +629,6 @@ Shared across monitors = Közös beállítások minden kijelzőn
 Icon = Ikon
 Label = Címke
 Compact = Kompakt
+Control Center = Vezérlőközpont
+Overrides Windows shortcuts = Felülírja a Windows gyorsbillentyűit
+Restore Windows shortcuts = Gyorsbillentyűk visszaállítása

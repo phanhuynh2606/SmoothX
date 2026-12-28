@@ -318,3 +318,29 @@ fn text_fields() {
         let _ = (t.selected(), t.before(b));
     }
 }
+
+#[test]
+fn control_tiles_and_launcher_choices_recover_independently() {
+    use config::{Config, Launcher, Tile};
+    let mut c = Config::parse(
+        r#"[menu]
+control_center=true
+tiles=["media","sound","media"]
+[search]
+button="launchpad"
+win="nonsense"
+shortcut="spotlight"
+files=false"#,
+    );
+    assert!(c.menu.control_center);
+    assert_eq!(c.menu.tiles, [Tile::Media, Tile::Sound]);
+    assert_eq!((c.search.button, c.search.win, c.search.shortcut), (Launcher::Launchpad, Launcher::Start, Launcher::Spotlight));
+    assert!(!c.search.files);
+    assert!(c.general.system_shortcuts());
+    c.general.restore_shortcuts();
+    assert!(!c.general.system_shortcuts());
+    let c = Config::parse("[menu]\ncontrol_center=true\ntiles=[42]");
+    assert!(c.menu.control_center);
+    assert_eq!(c.menu.tiles, Tile::ALL);
+    assert!(!Config::default().menu.control_center);
+}

@@ -631,3 +631,6 @@ Shared across monitors = すべてのモニターで共有
 Icon = アイコン
 Label = ラベル
 Compact = コンパクト
+Control Center = コントロールセンター
+Overrides Windows shortcuts = Windows のショートカットを上書き中
+Restore Windows shortcuts = Windows のショートカットに戻す

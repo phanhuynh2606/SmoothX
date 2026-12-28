@@ -712,8 +712,8 @@ impl App {
             }
             Tick::Files => {
                 let q = self.st.draft(Field::Search).trim().to_string();
-                if self.st.cfg.search.files && q.chars().count() >= 2 {
-                    jobs::files(&self.link, q);
+                if matches!(self.panel(), Some(What::Start(Launcher::Start | Launcher::Spotlight))) && self.st.cfg.search.files && q.chars().count() >= 2 {
+                    jobs::files(&self.link, q, self.st.revision);
                 }
             }
             Tick::Towns => {
@@ -827,7 +827,7 @@ impl App {
                 // Clicking anywhere else closes what is open. If it is on another screen, the keyboard has only gone there.
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
                 // What is in the middle of the screen is a window of its own, and stays next to the others.
-                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) {
+                if !on && !self.soft && here(&self.shown.panel) && !matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_) | What::Switcher)) {
                     self.close(false);
                 } else if !on {
                     if here(&self.shown.menu) {
@@ -1020,6 +1020,14 @@ impl App {
         self.schedule_hop();
     }
     /// Another window came to the front.
+    fn refresh_menu(&mut self) {
+        use smooth_core::config::VisualPreset;
+        self.st.app_menu.clear();
+        let cfg = &self.st.cfg;
+        if cfg.bar.visual_preset == VisualPreset::MacBookPro || cfg.bar.visual_preset == VisualPreset::Custom && cfg.menu.active_app {
+            jobs::app_menu(&self.link, self.st.active, None);
+        }
+    }
     fn activated(&mut self) {
         let h = wins::root_owner(wins::foreground());
         if self.screens.iter().any(|s| s.input == h) || h == 0 {
@@ -1028,6 +1036,7 @@ impl App {
         if self.st.active != h {
             self.screen_time();
             self.st.active = h;
+            self.refresh_menu();
             self.st.attention.remove(&h);
             self.dirty |= topic::APPS;
         }
@@ -1037,6 +1046,12 @@ impl App {
     pub fn message(&mut self, m: Msg) {
         let st = &mut self.st;
         match m {
+            Msg::AppMenu(h, items) => {
+                if st.active == h && wins::foreground() == h {
+                    st.app_menu = items;
+                    self.dirty |= topic::APPS;
+                }
+            }
             Msg::LaunchFailed(id, ticket) => {
                 if self.starting.get(&id).is_some_and(|l| l.ticket == ticket) {
                     self.stop_hop(&id);
@@ -1206,14 +1221,13 @@ impl App {
                 self.dirty |= topic::APPS | topic::STATS;
             }
             Msg::Recent(v) => {
-                st.recent = v;
+                if st.cfg.search.recent {
+                    st.recent = v;
+                }
                 self.dirty |= topic::SEARCH;
             }
-            Msg::Files(q, v) => {
-                if st.draft(Field::Search).trim() == q {
-                    st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
-                    st.results.extend(v.iter().map(crate::search::file_hit));
-                    crate::search::sort(&mut st.results);
+            Msg::Files(revision, v) => {
+                if matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Start(_))) && crate::search::accept_files(st, revision, &v) {
                     self.dirty |= topic::SEARCH;
                 }
             }
@@ -1541,14 +1555,15 @@ impl App {
         self.later(Tick::Apps, ms);
     }
     fn refresh_search(&mut self) {
-        if self.panel() != Some(&What::Start) {
+        if !matches!(self.panel(), Some(What::Start(Launcher::Start | Launcher::Spotlight))) {
             return;
         }
         let q = self.st.draft(Field::Search).to_string();
         if q.trim().is_empty() {
             return;
         }
-        self.st.results = crate::search::refresh(&self.st, &q, &self.st.results);
+        let classic = self.panel() == Some(&What::Start(Launcher::Start));
+        self.st.results = crate::search::refresh(&self.st, &q, &self.st.results, classic);
         self.st.selected = self.st.selected.min(self.st.results.len().saturating_sub(1));
     }
 
@@ -1712,7 +1727,7 @@ impl App {
             let pointed = matches!(s.side, Side::Pill | Side::DockPill) && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
             let used = panel == Some(false) && !shot || panel.is_none() && menu;
             let dock_used = matches!(self.panel(), Some(What::Windows(_) | What::Widget(Island::Apps)))
-                || b.floating_panels && self.panel() == Some(&What::Start)
+                || b.floating_panels && matches!(self.panel(), Some(What::Start(_)))
                 || self.shown.menu.as_ref().is_some_and(|m| matches!(m.what, What::Menu(Menu::App(_) | Menu::Icon(_) | Menu::Power)));
             let side = Side::of(Scene {
                 away: away(menu_edge),
@@ -1840,7 +1855,7 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
-            What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
+            What::Start(_) if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
@@ -1855,7 +1870,7 @@ impl App {
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
-        if self.game && matches!(what, What::Start | What::Switcher) {
+        if self.game && matches!(what, What::Start(_) | What::Switcher) {
             if let Some(screen) = self.screen(monitor) {
                 screen.vanish(false);
             }
@@ -1906,12 +1921,13 @@ impl App {
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
-            What::Start => {
+            What::Start(mode) => {
+                self.st.revision += 1;
                 self.st.drafts.insert(Field::Search, TextBox::default());
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();
-                if self.st.cfg.search.recent {
+                if *mode == Launcher::Start && self.st.cfg.search.recent {
                     jobs::recent(&self.link);
                 }
             }
@@ -2367,6 +2383,9 @@ impl App {
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
         let transitions = |c: &Config| (c.bar.animate_panels, c.bar.animate_content, c.bar.animate_notch, c.bar.press_feedback);
+        if was.bar.visual_preset != now.bar.visual_preset || was.menu.active_app != now.menu.active_app {
+            self.refresh_menu();
+        }
         if bounce_changed(&was, &now) {
             self.stop_hops();
         }
@@ -2395,6 +2414,14 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
+        }
+        if !now.search.recent {
+            self.st.recent.clear();
+        }
+        if was.search.files && !now.search.files {
+            self.cancel(Tick::Files);
+            self.st.revision += 1;
+            self.st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();

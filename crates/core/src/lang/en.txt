@@ -19,4 +19,4 @@
 @add_minutes = m, min, mins, minute, minutes
 @add_seconds = s, sec, secs, second, seconds
 @add_timer = timer
-@ Dock, motion and display labels use the English source strings.
+@ Dock, motion, display, Control Center and shortcut labels use the English source strings.

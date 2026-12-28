@@ -353,6 +353,50 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
+            l.section(tr("Quick settings"));
+            l.toggle(tr("Control Center"), tr("Quick settings"), cfg.menu.control_center, |c| c.menu.control_center ^= true);
+            if cfg.menu.control_center {
+                let tiles = &cfg.menu.tiles;
+                for (index, &tile) in tiles.iter().chain(Tile::ALL.iter().filter(|t| !tiles.contains(t))).enumerate() {
+                    let title = match tile {
+                        Tile::Wifi => "Wi-Fi",
+                        Tile::Bluetooth => "Bluetooth",
+                        Tile::Sound => tr("Sound"),
+                        Tile::Power => tr("Power"),
+                        Tile::Brightness => tr("Brightness"),
+                        Tile::Focus => tr("Focus"),
+                        Tile::Media => tr("Music"),
+                    };
+                    let visible = index < tiles.len();
+                    let mut items = vec![(
+                        if visible { tr("Off") } else { tr("On") }.into(),
+                        false,
+                        Act::Set(Rc::new(move |c| {
+                            if visible {
+                                c.menu.tiles.retain(|t| *t != tile);
+                            } else {
+                                c.menu.tiles.push(tile);
+                            }
+                        })),
+                    )];
+                    if visible {
+                        for (label, to) in [("↑", index.saturating_sub(1)), ("↓", index + 1)] {
+                            if to != index && to < tiles.len() {
+                                items.push((
+                                    label.into(),
+                                    false,
+                                    Act::Set(Rc::new(move |c| {
+                                        if c.menu.tiles.get(index) == Some(&tile) && to < c.menu.tiles.len() {
+                                            c.menu.tiles.swap(index, to)
+                                        }
+                                    })),
+                                ));
+                            }
+                        }
+                    }
+                    l.choose(title, "", &items);
+                }
+            }
             l.section(tr("Islands"));
             if !cfg.bar.menu_bar() {
                 l.note(tr("Drag islands along the bar to arrange them."));
@@ -409,6 +453,24 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }
         Page::Search => {
+            l.section(tr("Start and search"));
+            for (title, mode, which) in [(tr("Start"), cfg.search.button, 0), ("Win", cfg.search.win, 1), ("Win + S", cfg.search.shortcut, 2)] {
+                let items = Launcher::ALL
+                    .iter()
+                    .map(|&v| {
+                        (
+                            super::start::label(v).into(),
+                            mode == v,
+                            Act::Set(Rc::new(move |c| match which {
+                                0 => c.search.button = v,
+                                1 => c.search.win = v,
+                                _ => c.search.shortcut = v,
+                            })),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                l.choose(title, "", &items);
+            }
             l.section(tr("Search"));
             l.pick(
                 tr("Search the web with"),
@@ -447,6 +509,9 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));
+            if cfg.general.system_shortcuts() {
+                l.button(tr("Overrides Windows shortcuts"), "", tr("Restore Windows shortcuts"), Act::Set(Rc::new(|c| c.general.restore_shortcuts())));
+            }
             l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+N, Win+B, Win+S"), cfg.general.win_key, |c| c.general.win_key ^= true);
             l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
             l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
@@ -458,10 +523,11 @@ fn rows(l: &mut List, p: Page) {
             );
             l.section(tr("All shortcuts"));
             for (k, t) in [
-                ("Win", tr("Start and search")),
+                ("Win", super::start::label(cfg.search.win)),
+                ("Win + S", super::start::label(cfg.search.shortcut)),
                 ("Win + 1…9", tr("Open or switch to an app on the bar")),
                 ("Win + Shift + 1…9", tr("New window of that app")),
-                ("Win + A", tr("Quick settings")),
+                ("Win + A", if cfg.menu.control_center { tr("Control Center") } else { tr("Quick settings") }),
                 ("Win + N", tr("Notifications")),
                 ("Win + B", tr("Apps in the background")),
                 ("Win + V", tr("What you copied")),

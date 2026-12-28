@@ -629,3 +629,6 @@ Shared across monitors = Společné pro všechny monitory
 Icon = Ikona
 Label = Popisek
 Compact = Kompaktní
+Control Center = Ovládací centrum
+Overrides Windows shortcuts = Přepisuje zkratky Windows
+Restore Windows shortcuts = Obnovit zkratky Windows

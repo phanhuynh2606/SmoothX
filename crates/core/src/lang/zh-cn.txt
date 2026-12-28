@@ -631,3 +631,6 @@ Shared across monitors = 所有显示器共享
 Icon = 图标
 Label = 标签
 Compact = 紧凑
+Control Center = 控制中心
+Overrides Windows shortcuts = 正在覆盖 Windows 快捷键
+Restore Windows shortcuts = 恢复 Windows 快捷键

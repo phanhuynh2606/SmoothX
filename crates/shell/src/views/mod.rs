@@ -54,7 +54,7 @@ pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
         What::Home => tr("Home").into(),
-        What::Start => tr("Start").into(),
+        What::Start(l) => start::label(*l).into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
         What::Shot => tr("Screenshot").into(),
@@ -93,13 +93,13 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
-        What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
+        What::Start(_) => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
-        What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER,
+        What::Quick(_) => MEDIA | SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER,
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
@@ -155,7 +155,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Widget(I::Notes) => ("notes".into(), format!("{:?}", st.memo_view)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
-        What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
+        What::Start(l) => (format!("start{l:?}{}", st.draft(Field::Search).is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         w => (format!("{w:?}"), String::new()),
@@ -168,7 +168,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
-        What::Start => start::size(st, ctx),
+        What::Start(l) => start::size(st, ctx, *l),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),
@@ -193,6 +193,15 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
 }
 
+pub fn panel_pad(st: &State) -> f32 {
+    use smooth_core::config::VisualPreset;
+    match st.cfg.bar.visual_preset {
+        VisualPreset::MacBookPro => 16.,
+        VisualPreset::LiquidGlass => 20.,
+        _ => 18.,
+    }
+}
+
 /// Corner radius of the glass.
 pub fn radius(st: &State, w: &What, h: f32) -> f32 {
     match w {
@@ -200,7 +209,8 @@ pub fn radius(st: &State, w: &What, h: f32) -> f32 {
         What::Island(Island::Status) if st.cfg.bar.menu_bar() => st.cfg.menu.radius(st.cfg.bar.visual_preset).min(h / 2.0),
         What::Island(Island::Apps) => st.cfg.bar.island_radius(40.0) * (st.cfg.bar.icon_size + 14.0).max(40.0) / 40.0,
         What::Island(_) => st.cfg.bar.island_radius(h),
-        What::Menu(_) => 18.0,
+        What::Menu(_) => panel_pad(st),
+        What::Home | What::Widget(Island::Notes) | What::Quick(_) if st.cfg.bar.menu_bar() => (panel_pad(st) + 8.).min(h * 0.5),
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
@@ -212,7 +222,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     match w {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
-        What::Start => start::draw(ui),
+        What::Start(l) => start::draw(ui, *l),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),
@@ -238,7 +248,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Home => home::body(ui),
-        What::Start => start::body(ui),
+        What::Start(_) => start::body(ui),
         What::Clips => clips::body(ui),
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),

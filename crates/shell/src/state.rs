@@ -2,6 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
+pub use smooth_core::config::Launcher;
 use smooth_core::config::{Agents, AppsOn, Bar, Config, Island, VisualPreset};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
@@ -25,7 +26,7 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
-    Start,
+    Start(Launcher),
     Code,
     /// What was copied, to choose from.
     Clips,
@@ -62,6 +63,7 @@ pub enum Menu {
     Icon(String),
     App(String),
     StartApp(String),
+    GridApp(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -179,6 +181,7 @@ pub enum Claude {
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
+    AppMenu(isize, os::wins::MenuItem),
     None,
     Open(What),
     Toggle(What),
@@ -237,7 +240,8 @@ pub enum Act {
     Field(Field),
     Submit(Field),
     Slide(Slide),
-    Result(usize),
+    Result(usize, u64),
+    SelectApp(usize),
     Session(Session),
     Wifi(bool),
     RefreshWifi,
@@ -402,6 +406,7 @@ pub struct State {
     pub owner: HashMap<isize, String>,
     pub names: HashMap<String, String>,
     pub active: isize,
+    pub app_menu: Vec<os::wins::MenuItem>,
     pub attention: HashSet<isize>,
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
@@ -466,6 +471,7 @@ pub struct State {
     pub month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
+    pub revision: u64,
     pub results: Vec<Hit>,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
@@ -516,6 +522,7 @@ impl State {
             owner: Default::default(),
             names: Default::default(),
             active: 0,
+            app_menu: vec![],
             attention: Default::default(),
             agents: None,
             tasks: vec![],
@@ -572,6 +579,7 @@ impl State {
             month: false,
             drafts: Default::default(),
             field: None,
+            revision: 0,
             results: vec![],
             clips: vec![],
             sort: Sort::All,

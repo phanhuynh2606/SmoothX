@@ -41,7 +41,7 @@ pub fn draw(ui: &mut Ui, mut a: Rect) {
                 ui.center(tr("Save"), save, 13.0, 600, c.faint);
             }
             ui.text("Ctrl+Enter", foot, 12.0, 400, c.dim);
-            ui.p.fill(a, 14.0, c.well);
+            ui.p.fill(a, super::panel_pad(st) - 4., c.well);
             let area = a.inset(5.0, 5.0);
             let shown = st.drafts.get(&Field::Memo).map(TextBox::display_text).unwrap_or_default();
             let height = ui.p.height(&shown, FONT, 400, area.w - 20.0) + 20.0;
@@ -68,7 +68,7 @@ pub fn body(ui: &mut Ui, mut a: Rect) {
         MemoView::List => {
             for (i, m) in st.memos.iter().enumerate() {
                 let row = a.cut_top(ROW).inset(0.0, 3.0);
-                ui.card(row);
+                ui.p.fill(row, super::panel_pad(st) - 2., c.card);
                 let mut r = row.inset(12.0, 9.0);
                 let delete = r.cut_right(32.0).center(30.0, 30.0);
                 let copy = r.cut_right(32.0).center(30.0, 30.0);

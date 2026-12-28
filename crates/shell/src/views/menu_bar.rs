@@ -10,6 +10,7 @@ use smooth_core::{rect, Rect};
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Part {
     App,
+    Command(usize),
     Clock,
     Battery,
     Weather,
@@ -28,7 +29,8 @@ fn arrange(mut cells: Vec<Cell>, a: Rect, reserve: f32) -> Vec<(Part, Rect)> {
     let mut space = [a.w * 0.5 - reserve * 0.5 - 12.0; 2];
     // Center widgets hug the shoulders. Keep the outer controls at the ends.
     cells.sort_by_key(|c| match c.part {
-        Part::App | Part::Clock | Part::Widget(Island::Status) => 0,
+        Part::App | Part::Widget(Island::Status) => 0,
+        Part::Clock | Part::Command(_) => 1,
         Part::Widget(Island::Notes) => 1,
         Part::Battery => 2,
         _ => 3,
@@ -113,6 +115,10 @@ pub(super) fn draw(ui: &mut Ui) {
     let mut cells = vec![];
     if preset == VisualPreset::MacBookPro || (preset == VisualPreset::Custom && m.active_app) {
         cells.push(Cell { part: Part::App, zone: Zone::Left, width: 182.0, small: 36.0 });
+        for (index, item) in st.app_menu.iter().enumerate() {
+            let width = (ui.p.measure(&item.name, 13., 500) + 24.).min(154.);
+            cells.push(Cell { part: Part::Command(index), zone: Zone::Left, width, small: width });
+        }
     }
     cells.push(Cell { part: Part::Clock, zone: m.clock, width: 132.0, small: 78.0 });
     if st.battery.is_some() {
@@ -177,6 +183,11 @@ pub(super) fn draw(ui: &mut Ui) {
                     ui.text(&name, rect(r.x + 34.0, 0.0, r.w - 38.0, r.h), 13.5, 600, c.text);
                 }
                 (name, Act::Open(What::Menu(Menu::Bar)))
+            }
+            Part::Command(i) => {
+                let item = &st.app_menu[i];
+                ui.center(&item.name, r.inset(6., 0.), 13., 500, c.text);
+                (item.name.clone(), Act::AppMenu(st.active, item.clone()))
             }
             Part::Clock => {
                 let day = Date::of(st.now);

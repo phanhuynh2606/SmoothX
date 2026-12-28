@@ -631,3 +631,6 @@ Shared across monitors = Tüm ekranlarda paylaş
 Icon = Simge
 Label = Etiket
 Compact = Kompakt
+Control Center = Denetim Merkezi
+Overrides Windows shortcuts = Windows kısayolları geçersiz kılınıyor
+Restore Windows shortcuts = Windows kısayollarını geri yükle

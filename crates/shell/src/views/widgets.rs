@@ -56,7 +56,8 @@ fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
 
 pub fn draw(ui: &mut Ui, w: &What) {
     let (st, c) = (ui.st, ui.c);
-    let mut a = ui.p.area().inset(PAD, PAD);
+    let pad = if *w == What::Widget(Island::Notes) { super::panel_pad(ui.st) } else { PAD };
+    let mut a = ui.p.area().inset(pad, pad);
     let i = match w {
         What::Weather => return weather(ui, a),
         What::Windows(id) => return app_windows(ui, id),
