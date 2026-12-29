@@ -25,7 +25,9 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 
 In *Settings → Appearance*, preview **SmoothX** for the original islands or Dual Bar, **MacBook Pro** for a flush Menu Bar, **Liquid Glass** for a floating bar, **Classic** for a continuous bar without a notch, **Minimal** for the clock, essential status and live activities, or **Custom** for your own layout. Apply the preview to switch. A narrow display limits the rendered dimensions while preserving your saved values.
 
-- *Bar* controls widget positions, the notch and its activities, the Dock on the bottom, left or right edge, auto-hide, icon magnification and Control Center. Turn off Control Center to return to Quick Settings.
+- *Bar* controls widget positions, the notch and its activities, the Dock on the bottom, left or right edge, icon magnification and Control Center. Turn off Control Center to return to Quick Settings.
+- In **Bar → Hide by itself**, set the menu bar and Dock independently. Pick **Always visible** for the menu bar and **Hide by itself** for the Dock to reveal it at the screen edge. **When in the way** hides a bar only when a window reaches it.
+- **Alt+Space** passes clicks through the menu bar, Dock and widgets. Press it again to restore clicks everywhere. If only widgets are in click-through mode, one press also clears that saved setting. While SmoothX owns this shortcut it takes the place of the Windows window menu. In trial mode use a click-through switch first. If the shortcut is unavailable, the bars stay clickable.
 - *Start and search* lets you assign Start, Spotlight search or the Launchpad grid separately to the Start button, Win and Win+S. Trial mode leaves Windows shortcuts alone.
 - *Motion* controls Mac-style launch bounce, speed, height and panel transitions. Windows animation preferences take priority. Turn off magnification separately in *Bar*.
 - *Theme editor* previews changes live. Undo, redo or reset a section. Under *Saved themes*, enter a name before saving, duplicating or renaming. Apply writes the changes, Cancel discards them. Themes store visual settings and leave notes, shortcuts and AI permissions alone.
@@ -33,6 +35,16 @@ In *Settings → Appearance*, preview **SmoothX** for the original islands or Du
 **Windows support.** The active app must expose its menu to UI Automation. Some custom or elevated windows do not. Click the app name for the SmoothX bar menu, or use the app's own menu inside its window. Live Glass uses Windows Composition GaussianBlur, a specular rim, pointer glint and a shadow. The compositor path does not support DisplacementMap, so it uses blurred glass without geometric refraction. Turn off Highlight or adjust blur, rim, opacity, tint and shadow under Glass. Try Wallpaper or Solid on slower GPUs or high-DPI displays. Turning off Windows Transparency effects forces Solid.
 
 ## What it does
+
+The Dock folder, Spotlight folder results, **Finder** search and Win+E use Windows File Explorer. Right-click the Dock folder for common locations and saved favourites. `smoothx.exe --files "D:\Projects"` opens the given folder in Explorer.
+
+Under **Settings → General → File Explorer**, enable **Glass** for a translucent header and subtly tinted sidebar. Live uses Acrylic, Wallpaper uses Mica and Solid restores the native frame. On supported Windows 11 layouts SmoothX draws click-through highlights around the navigation, address and search controls. The file list and preview retain their native contrast. **Hide the command bar** also reduces the spacing in the navigation pane on supported Windows 11 layouts.
+
+**Blue folders** changes the default folder icon for all users of the PC. Windows requests administrator approval when you switch it on or off. SmoothX keeps running as a regular user. This setting persists after exit and leaves project folders untouched. Custom icons, special folders and thumbnails can still look different. Reopen Explorer or sign back in if Windows caches the previous icons.
+
+**Personal folder icons** applies static Liquid Glass icons to Desktop, Downloads, Documents, Pictures, Music, Videos, Home, Gallery, This PC, Network, supported OneDrive installations and fixed drive letters. Drive icons can cover Windows status symbols. It updates matching Windows defaults in existing UTF-16 desktop.ini files and sets per-user icons for Quick access and the navigation pane. Turning it off restores the original entries and removes matching SmoothX overrides.
+
+**Folder icon menu** adds **SmoothX · Change icon…** to Explorer’s classic context menu for one folder. On Windows 11, right-click a folder and choose **Show more options**. Confirm to apply a blue icon or restore the original. This adds hidden `desktop.ini` and `.smoothx-folder.ico` files that persist after exit. Existing customizations are skipped.
 
 **Profiles** in *Settings → General* remember your layout and appearance. Pick *Developer* for a top row with
 widgets and a bottom app dock. *Gaming* starts with quieter notifications, solid panels and calmer motion.
@@ -64,6 +76,7 @@ notification, a volume change, a microphone or camera in use, a login code to co
 - player with seeking, timer and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
 - to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event.
+- **Home panel → Vietnamese lunar calendar** shows lunar dates offline for 1900–2100 (UTC+7). It defaults to on in Vietnamese. Type `Giỗ ông 15/8 âm 09:00` in the calendar for the next occurrence or `Họp 1/6/2025 âm nhuận` for a specific leap month. Press Enter to save a single event on the corresponding Gregorian date.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.
@@ -128,7 +141,8 @@ whether each shows all open apps or only those with a window on that screen.
 Turn on *Settings → Bar → Islands → Show desktop* for a button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
 Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.
 
-To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
+On the menu bar, click Wi-Fi to pick a network, the speaker to adjust output and individual apps, or Control Center for all controls.
+Open *Control Center → In the background* or press **Win+B** while SmoothX handles Windows shortcuts. Click a tray app, open its menu with a right-click, or pin its icon. Task Manager also lists processes without tray icons.
 You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
 Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
 

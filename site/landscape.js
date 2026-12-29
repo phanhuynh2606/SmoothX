@@ -12,7 +12,7 @@ function wallpaper(){
  if(!w||!h)return
  sky.width=Math.round(w*d);sky.height=Math.round(h*d);c.scale(d,d)
  const [accent,zenith,middle,horizon,sun,halo,...tones]=themes[scene.dataset.palette]
- document.documentElement.style.setProperty('--accent',accent)
+ scene.style.setProperty('--accent',accent)
  let seed=162
  const rnd=()=> (seed=seed*16807%2147483647)/2147483647
  const grad=c.createLinearGradient(0,0,0,h*.72)

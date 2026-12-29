@@ -102,10 +102,20 @@ desktop.addEventListener('click', event => {
   if (!event.target.closest('button,.pop')) showPanel(null)
 })
 document.addEventListener('keydown', event => {
+  if (event.defaultPrevented) return
+  if (!event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey && event.code === 'Space') {
+    const bounds = desktop.getBoundingClientRect()
+    if (bounds.bottom > 0 && bounds.top < innerHeight) {
+      event.preventDefault()
+      if (!event.repeat) byId('through').click()
+    }
+    return
+  }
   if (event.key === 'Escape') {
     if (desktop.querySelector('.pop:not([hidden])')) showPanel(null)
     else if (live.selectedIndex) byId('stop').click()
   }
+  if (event.target.closest('#tiles') || event.defaultPrevented) return
   const group = event.target.closest('[role=group], #language')
   if (!group || !event.key.startsWith('Arrow')) return
   event.preventDefault()
@@ -122,6 +132,13 @@ function adjust(control) {
   control.setAttribute('aria-valuetext', value)
 }
 for (const control of sliders) control.oninput = () => adjust(control)
+function limits() {
+  const width = desktop.clientWidth
+  byId('s').max = Math.min(52,Math.floor(window.innerWidth*.08))
+  byId('s').min = Math.min(26,Number(byId('s').max))
+  byId('inset').max = Math.min(120, Math.floor(Math.max(width*.02,(width-870)/2)))
+  if (desktop.dataset.preset === 'Custom') sliders.forEach(adjust)
+}
 function settings() {
   const preset = desktop.dataset.preset
   const custom = preset === 'Custom'
@@ -148,10 +165,15 @@ byId('dual').onchange = byId('hide').onchange = settings
 choices('presets', ['Liquid Glass', 'MacBook Pro', 'Custom', 'Classic', 'Minimal', 'SmoothX'], value => {
   showPanel(null)
   desktop.dataset.preset = value
+  for (const img of dock.querySelectorAll('img[data-mac]')) {
+    img.src = value === 'MacBook Pro' ? img.dataset.mac : img.dataset.default
+  }
+  if (dock.children.length) labelIcons()
   byId('hide').querySelector('input').checked = value === 'Minimal'
   settings()
   if (value === 'Liquid Glass') refract()
 })
+new ResizeObserver(limits).observe(desktop)
 const palettes = {Aurora:'violet', Glacier:'ice', Rose:'rose', Onyx:'onyx'}
 choices('colors', Object.keys(palettes), value => {
   if (desktop.dataset.palette !== palettes[value]) {
@@ -193,6 +215,13 @@ icons.forEach(([, start, end, art], index) => {
   img.src = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
     <defs><linearGradient id="f" x2="0" y2="1"><stop stop-color="${start}"/><stop offset="1" stop-color="${end}"/></linearGradient></defs>
     <g fill="url(#f)">${art}</g></svg>`)
+  if (index < 2) {
+    const glyph = index === 0
+      ? '<rect width="48" height="48" rx="12" fill="url(#blue)"/>' + Array.from({length:9},(_,i)=>`<rect x="${9+i%3*11}" y="${9+Math.floor(i/3)*11}" width="8" height="8" rx="2" fill="white"/>`).join('')
+      : '<path fill="#248de9" d="M0 10Q0 5 5 5H19L23 9H43Q48 9 48 14V39Q48 44 43 44H5Q0 44 0 39Z"/><rect x="3" y="12" width="42" height="14" rx="3" fill="white"/><rect y="15" width="48" height="30" rx="5" fill="url(#blue)"/>'
+    img.dataset.default = img.src
+    img.dataset.mac = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><defs><linearGradient id="blue" x2="0" y2="1"><stop stop-color="${index ? '#89dcff':'#7ba8ff'}"/><stop offset="1" stop-color="${index ? '#269bf5':'#2452ce'}"/></linearGradient></defs>${glyph}</svg>`)
+  }
   button.className = index > 0 && index < 5 ? 'app live' : 'app'
   button.append(img)
   dock.append(button)
@@ -208,21 +237,6 @@ icons.forEach(([, start, end, art], index) => {
     ].map(transform => ({transform})), {duration: 720, easing: 'ease-in-out'})
   }
 })
-function wave(x) {
-  for (const button of dock.children) {
-    const rect = button.getBoundingClientRect()
-    const distance = (x - rect.left) / rect.width - .5
-    button.style.setProperty('--scale', 1 + .48 * Math.exp(-distance * distance))
-  }
-}
-dock.onpointermove = event => wave(event.clientX)
-dock.onpointerleave = () => wave(Infinity)
-dock.onfocusin = event => {
-  const rect = event.target.getBoundingClientRect()
-  wave(rect.x + rect.width / 2)
-}
-dock.onfocusout = () => wave(Infinity)
-
 const products = [
   ['SmoothX 1.0.0', ['6 bố cục', '6 layouts'], ['Bố cục, Dock, màu', 'Layout, Dock, colors'], 'Rust · Windows compositor'],
   ['Smooth (upstream)', 'Islands', ['Sắp xếp widget', 'Widget order'], 'Rust · Windows compositor'],
@@ -242,6 +256,30 @@ const measurements = [
 ]
 
 function compare() {
+  const charts = byId('charts')
+  charts.replaceChildren()
+  const runs = measurements.slice(2,7)
+  for (const [index,unit] of ['Private Working Set · MiB','Private Bytes · MiB','CPU · %','GPU · %'].entries()) {
+    const group = document.createElement('section')
+    const heading = document.createElement('h4')
+    heading.textContent = unit
+    group.append(heading)
+    const peak = Math.max(...runs.map(row => row[index+1][0]))
+    if (!peak) {
+      group.append(t('Cả 5 cấu hình đều ghi nhận 0% khi rảnh.', 'All five idle runs measured 0%.'))
+      charts.append(group)
+      continue
+    }
+    for (const row of runs) {
+      const entry = document.createElement('div')
+      const bar = document.createElement('i')
+      const value = row[index+1][0]
+      bar.style.width = 100*value/peak + '%'
+      entry.append(row[0].replace('1.0.0 · ','').replace('Liquid Glass ','Glass '),bar,value.toFixed(index<2?2:5))
+      group.append(entry)
+    }
+    charts.append(group)
+  }
   const productsBody = byId('results')
   productsBody.replaceChildren()
   for (const row of products) {
@@ -329,6 +367,10 @@ async function latest() {
 function translate() {
   document.documentElement.lang = english ? 'en' : 'vi'
   for (const [el, vi] of translated) el.textContent = t(vi, el.dataset.en)
+  byId('expand').title = document.fullscreenElement ? t('Thoát toàn màn hình','Exit fullscreen') : t('Toàn màn hình','Fullscreen')
+  byId('expand').setAttribute('aria-label',byId('expand').title)
+  desktop.querySelector('.forecast').setAttribute('aria-label',t('Thời tiết Đà Lạt, 21 độ','Da Lat weather, 21 degrees'))
+  desktop.querySelector('.agenda').setAttribute('aria-label',t('Lịch, duyệt thiết kế lúc 9 giờ 30','Calendar, design review at 9:30'))
   labelIcons()
   renderActivity()
   byId('status').setAttribute('aria-label', t('Hệ thống', 'Control Center'))
@@ -348,4 +390,158 @@ translate()
 latest().then(data => {
   release = data
   showRelease()
+})
+
+
+// Positions are local to this demo, never read from the Windows desktop.
+const tiles = byId('tiles')
+const cards = [...tiles.children]
+const zones = [...rail.querySelectorAll('.cluster')]
+const items = [...rail.querySelectorAll('#notesBtn,.stats,.memory,.clock,#status')]
+const homes = items.map(el => [el.parentNode,el.nextSibling])
+const clamp = (value,max) => Math.max(0,Math.min(max,value))
+function moveCard(el,x,y) {
+  el.style.left = clamp(Math.round(x/8)*8,tiles.clientWidth-el.offsetWidth)+'px'
+  el.style.top = clamp(Math.round(y/8)*8,tiles.clientHeight-el.offsetHeight)+'px'
+}
+function arrangeCards(active) {
+  if (tiles.hidden || !tiles.clientWidth) return
+  for (const item of cards) if (item.style.left) moveCard(item,item.offsetLeft,item.offsetTop)
+  const other = cards.find(el => el !== active)
+  const overlap = (a,b) => a.offsetLeft < b.offsetLeft+b.offsetWidth+5 && b.offsetLeft < a.offsetLeft+a.offsetWidth+5 &&
+    a.offsetTop < b.offsetTop+b.offsetHeight+5 && b.offsetTop < a.offsetTop+a.offsetHeight+5
+  if (!overlap(active,other)) return
+  for (const [x,y] of [[0,0],[tiles.clientWidth,0],[0,tiles.clientHeight],[tiles.clientWidth,tiles.clientHeight]]) {
+    moveCard(other,x,y)
+    if (!overlap(active,other)) return
+  }
+  if (tiles.clientHeight >= active.offsetHeight+other.offsetHeight+5) {
+    moveCard(active,active.offsetLeft,0)
+    moveCard(other,other.offsetLeft,tiles.clientHeight)
+  } else {
+    if (active.offsetWidth+other.offsetWidth+5>tiles.clientWidth) {
+      active.classList.remove('wide')
+      other.classList.remove('wide')
+    }
+    moveCard(active,0,active.offsetTop)
+    moveCard(other,tiles.clientWidth,other.offsetTop)
+  }
+}
+function resizeCard(card) {
+  card.classList.toggle('wide')
+  arrangeCards(card)
+}
+new ResizeObserver(()=>arrangeCards(cards[0])).observe(tiles)
+byId('through').onchange = event => {
+  finish(false)
+  for (const el of [rail, dock, tiles]) el.inert = event.target.checked
+}
+byId('widgetToggle').onclick = event => {
+  tiles.hidden = !tiles.hidden
+  event.currentTarget.setAttribute('aria-pressed',!tiles.hidden)
+}
+function restoreBar() {
+  items.forEach((item,i)=>homes[i][0].insertBefore(item,homes[i][1]))
+}
+function zoneIndex(x) {
+  return clamp(Math.floor((x-rail.getBoundingClientRect().left)*3/rail.clientWidth),2)
+}
+function drop(item,n) {
+  const zone = zones[n]
+  if (zone===item.parentNode) return
+  const old = item.parentNode, next = item.nextSibling
+  zone.append(item)
+  const rect = rail.getBoundingClientRect()
+  if (rail.scrollWidth>rail.clientWidth+1 || zones.some(el=>el.getBoundingClientRect().right>rect.right+1 || el.scrollWidth>el.clientWidth+1)) old.insertBefore(item,next)
+  item.focus({preventScroll:true})
+}
+let drag
+function finish(commit) {
+  if (!drag) return
+  const {item,id,moved,card,startX,startY,target} = drag
+  drag = null
+  item.releasePointerCapture(id)
+  item.classList.remove('moving')
+  delete rail.dataset.drop
+  if (!moved) return
+  if (card) {
+    if (commit) arrangeCards(item)
+    else moveCard(item,startX,startY)
+  } else if (commit && target!=null) drop(item,target)
+}
+for (const item of [...cards,...items]) {
+  const card=cards.includes(item)
+  const enabled=()=>card || desktop.dataset.preset==='Custom'
+  let suppress=false
+  item.addEventListener('pointerdown', event=>{
+    if (!enabled() || drag || event.button!==0) return
+    suppress=false
+    item.setPointerCapture(event.pointerId)
+    drag={item,card,id:event.pointerId,x:event.clientX,y:event.clientY,startX:item.offsetLeft,startY:item.offsetTop}
+  })
+  item.addEventListener('pointermove',event=>{
+    if (drag?.id!==event.pointerId || drag.item!==item) return
+    const dx=event.clientX-drag.x,dy=event.clientY-drag.y
+    if (!drag.moved && Math.hypot(dx,dy)<5) return
+    drag.moved=suppress=true
+    item.classList.add('moving')
+    if (card) moveCard(item,drag.startX+dx,drag.startY+dy)
+    else {
+      const r=rail.getBoundingClientRect()
+      drag.target=event.clientY<r.top-16 || event.clientY>r.bottom+48 ? null : zoneIndex(event.clientX)
+      rail.dataset.drop=drag.target
+    }
+  })
+  item.onpointerup=event=>{if(drag?.id===event.pointerId) finish(true)}
+  item.onlostpointercapture=event=>{if(drag?.id===event.pointerId) finish(false)}
+  item.addEventListener('click',event=>{
+    if (suppress && event.detail) {
+      event.stopImmediatePropagation()
+      suppress=false
+    } else if (card) resizeCard(item)
+  },true)
+  item.addEventListener('keydown',event=>{
+    if (!enabled()) return
+    const [dx,dy]=({ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]})[event.key] || []
+    if (dx==null) return
+    event.preventDefault()
+    if (card) {
+      moveCard(item,item.offsetLeft+dx*16,item.offsetTop+dy*16)
+      arrangeCards(item)
+    } else if (dx) drop(item,clamp(zones.indexOf(item.parentNode)+dx,2))
+  })
+}
+document.addEventListener('keydown',event=>{
+  if (event.key==='Escape' && drag) {event.preventDefault();finish(false)}
+},true)
+byId('presets').addEventListener('click',()=>{
+  rail.querySelector('.clock').tabIndex=desktop.dataset.preset==='Custom' ? 0 : -1
+  if (desktop.dataset.preset!=='Custom') restoreBar()
+})
+byId('resetDemo').onclick=()=>{
+  for (const el of cards) {el.removeAttribute('style');el.classList.remove('wide')}
+  arrangeCards(cards[0])
+  if (tiles.hidden) byId('widgetToggle').click()
+  if (tiles.inert) byId('through').click()
+  restoreBar()
+  byId('layout').selectedIndex=0
+  byId('layout').onchange()
+  byId('dual').querySelector('input').checked=true
+  byId('hide').querySelector('input').checked=desktop.dataset.preset==='Minimal'
+  byId('colors').firstChild.click()
+  showPanel(null)
+  activity(0)
+  settings()
+}
+const expand=byId('expand')
+expand.hidden=!document.fullscreenEnabled
+expand.onclick=async()=>{
+  try {
+    if(document.fullscreenElement) await document.exitFullscreen()
+    else await byId('demo').requestFullscreen()
+  } catch { byId('demo').scrollIntoView() }
+}
+document.addEventListener('fullscreenchange',()=>{
+  expand.setAttribute('aria-pressed',!!document.fullscreenElement)
+  translate()
 })

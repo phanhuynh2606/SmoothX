@@ -2,7 +2,11 @@
 mod acts;
 mod app;
 mod clips;
+mod desktop;
 mod drop;
+mod explorer;
+mod folder_icon;
+mod genie;
 mod guard;
 mod icons;
 mod input;
@@ -30,6 +34,7 @@ use windows::Win32::UI::HiDpi::*;
 const HELP: &str = "smoothx [option]
   (nothing)     start, or open the settings of the running copy
   --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
+  --files [dir] open File Explorer
   --quit        end the running copy
   --restore     bring the Windows taskbar back
   --install     copy to your programs, with a shortcut
@@ -72,6 +77,15 @@ fn main() {
             if let Some(pid) = win::call(win::Call::Quit) {
                 guard::ended(pid, Duration::from_secs(10));
             }
+        }
+        "--files" => end(install::open_explorer(args.get(1).map(String::as_str))),
+        "--blue-folders" | "--restore-folders" => end(folder_icon::apply_system(first == "--blue-folders")),
+        "--folder-icon" => {
+            let cfg = smooth_core::config::Config::load(&app::file("config.toml"));
+            if cfg.general.language != smooth_core::i18n::AUTO {
+                smooth_core::i18n::set_language(&cfg.general.language);
+            }
+            end(folder_icon::choose(std::path::Path::new(arg(1))));
         }
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),

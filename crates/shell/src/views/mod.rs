@@ -5,7 +5,7 @@ mod developer;
 pub mod home;
 mod memos;
 pub mod menu;
-mod menu_bar;
+pub mod menu_bar;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -59,6 +59,11 @@ pub fn title(st: &State, w: &What) -> String {
         What::Clips => tr("Clipboard").into(),
         What::Shot => tr("Screenshot").into(),
         What::Update => tr("New version").into(),
+        What::Quick(Quick::Tray) => tr("In the background").into(),
+        What::Quick(Quick::Sound) => tr("Sound").into(),
+        What::Quick(Quick::Wifi) => "Wi-Fi".into(),
+        What::Quick(Quick::Power) => tr("Power").into(),
+        What::Quick(Quick::Main) if st.cfg.menu.control_center => tr("Control Center").into(),
         What::Quick(_) => tr("Quick settings").into(),
         What::Weather => tr("Weather").into(),
         What::Windows(id) => st.app_name(id),
@@ -105,6 +110,7 @@ pub fn topics(w: &What) -> u32 {
         What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
+        What::Settings(Page::Desktop) => VIEW | CLOCK | WEATHER | POWER | STATS | MEDIA,
         What::Settings(Page::Ai | Page::Alerts) => VIEW | EDIT | ICONS | UPDATE | LIMITS,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
     }

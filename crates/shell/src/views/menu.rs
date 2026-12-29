@@ -60,6 +60,21 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(None);
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
             v.push(i(g::PICTURE, tr("Change icon…"), Act::Open(What::Menu(Menu::Icon(id.clone())))));
+            if st.cfg.genie.style != smooth_core::config::GenieStyle::Off {
+                let key = id.clone();
+                let excluded = st.cfg.genie.excluded.contains(id);
+                v.push(i(
+                    g::PLAY,
+                    if excluded { tr("Use Genie") } else { tr("Skip Genie") },
+                    Act::Set(std::rc::Rc::new(move |c| {
+                        if excluded {
+                            c.genie.excluded.retain(|id| *id != key);
+                        } else if !c.genie.excluded.contains(&key) {
+                            c.genie.excluded.push(key.clone());
+                        }
+                    })),
+                ));
+            }
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
             if open {
                 v.push(None);
@@ -105,15 +120,37 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
+        Menu::Explorer => {
+            use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads};
+            let mut v = vec![i(g::WINDOW, "File Explorer", Act::Url("explorer.exe".into())), None];
+            for (label, folder) in [("Downloads", FOLDERID_Downloads), ("Desktop", FOLDERID_Desktop), ("Documents", FOLDERID_Documents)] {
+                if let Some(path) = smooth_platform::apps::known_dir(&folder) {
+                    v.push(i(g::FOLDER, tr(label), Act::Url(path.to_string_lossy().into_owned())));
+                }
+            }
+            if let Ok(pins) = std::fs::read_to_string(crate::app::file("file-favorites.txt")) {
+                for path in pins.lines().filter(|p| std::path::Path::new(p).is_absolute()).take(6) {
+                    let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path);
+                    v.push(i(g::PIN, name, Act::Url(path.to_owned())));
+                }
+            }
+            v
+        }
         Menu::Bar => {
             let mut v = vec![];
             if st.update.newer().is_some() {
                 v = vec![i(g::DOWNLOAD, tr("Update SmoothX"), Act::Open(What::Update)), None];
             }
+            v.push(i(g::FOLDER, "File Explorer", Act::Url("explorer.exe".into())));
+            if st.cfg.desktop.values().any(|w| !w.is_empty()) {
+                v.push(i(g::EDIT, tr("Arrange widgets"), Act::ArrangeDesktop));
+            }
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
+                i(g::SCREEN, tr("Desktop widgets"), Act::Open(What::Settings(Page::Desktop))),
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
                 None,
+                i(g::APPS, tr("In the background"), Act::Open(What::Quick(Quick::Tray))),
                 i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
                 None,

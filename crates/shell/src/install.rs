@@ -24,6 +24,19 @@ const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SmoothX";
 
+pub fn open_explorer(dir: Option<&str>) -> Done {
+    let mut cmd = Command::new("explorer.exe");
+    if let Some(dir) = dir {
+        let path = std::path::absolute(dir).map_err(wrong)?;
+        if !path.is_dir() {
+            return Err(wrong(tr("That did not work")));
+        }
+        cmd.arg(path);
+    }
+    cmd.spawn().map_err(wrong)?;
+    Ok(())
+}
+
 fn exe() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
 }
@@ -120,6 +133,9 @@ pub fn uninstall() -> Done {
     if ask(tr("Remove SmoothX from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
         return Ok(());
     }
+    if crate::folder_icon::enabled() && ask(&format!("{} · {}?", tr("Blue folders"), tr("Original icon")), MB_YESNO | MB_ICONQUESTION) == IDYES && !crate::folder_icon::request(false)? {
+        return Ok(());
+    }
     let to = home().join(smooth_core::release::FILE);
     call(Call::Quit);
     std::thread::sleep(Duration::from_millis(1500));
@@ -130,6 +146,8 @@ pub fn uninstall() -> Done {
             let _ = std::fs::remove_file(f);
         }
     }
+    crate::folder_icon::personal(false).map_err(wrong)?;
+    crate::folder_icon::menu(false)?;
     set_autostart(false)?;
     let _ = std::fs::remove_file(shortcut());
     crate::update::clean_beside(&to);

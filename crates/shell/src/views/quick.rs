@@ -53,15 +53,15 @@ fn brightness_never_controls_a_different_screen() {
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
-        Quick::Main if st.cfg.menu.control_center => PAD * 2. + 48. + 64. * st.cfg.menu.tiles.len() as f32,
+        Quick::Main if st.cfg.menu.control_center => PAD * 2. + 48. + 48. + 64. * st.cfg.menu.tiles.len() as f32,
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
-        Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
-        Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
+        Quick::Tray => (PAD * 2.0 + 48.0 + 46. + tray(st).len().max(1) as f32 * 46.0).min(500.0),
+        Quick::Sound => (PAD * 2.0 + 48.0 + 48. + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
     (W, h.min(ctx.h - 24.0))
@@ -76,6 +76,9 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             ui.icon_button(top.cut_right(38.), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Bar)));
             ui.icon_button(top.cut_right(38.), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
             ui.text(tr("Control Center"), top.inset(6., 0.), 17., 600, ui.c.text);
+            let row = a.cut_bottom(48.).inset(0., 4.);
+            let label = format!("{}  ·  {}", tr("In the background"), tray(ui.st).len());
+            ui.button(row, Some(g::APPS), &label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
             if !ui.st.cfg.menu.tiles.is_empty() {
                 ui.out.body = Some((a, 64. * ui.st.cfg.menu.tiles.len() as f32));
             }
@@ -83,7 +86,8 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         Quick::Main => main(ui, a),
         Quick::Tray => {
             let mut a = a;
-            head(ui, &mut a, tr("Show on the bar"), None);
+            head(ui, &mut a, tr("In the background"), None);
+            ui.button(a.cut_bottom(46.).inset(0., 5.), Some(g::SPEED), tr("Task Manager"), Kind::Normal, Act::Url("taskmgr.exe".into()));
             let n = tray(ui.st).len();
             if n == 0 {
                 ui.center(tr("No tray icons"), a, 13.0, 400, ui.c.dim);
@@ -97,6 +101,15 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             let mut a = a;
             head(ui, &mut a, tr("Sound"), None);
             let st = ui.st;
+            let mut volume = a.cut_top(48.).inset(0., 5.);
+            if st.sound.devices.is_empty() {
+                ui.button(volume, Some(g::SETTINGS), tr("Windows settings"), Kind::Normal, Act::Url("ms-settings:sound".into()));
+            } else {
+                ui.icon_button(volume.cut_left(38.), volume_glyph(st), if st.sound.muted { tr("Unmute") } else { tr("Mute") }, Act::Mute);
+                volume.cut_left(6.);
+                ui.right(&percent(st.sound.volume), volume.cut_right(52.), 13., 600, ui.c.dim);
+                ui.slider(volume, st.sound.volume, None, tr("Volume"), Slide::Volume);
+            }
             ui.out.body = Some((a, 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)));
         }
         Quick::Power => power(ui, a),
@@ -466,11 +479,22 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let label = tray_label(st, i);
                 let on = st.cfg.bar.tray_pins.contains(&key);
                 ui.p.fill(r, 13.0, c.card);
-                ui.toggle(r, 12.0, 13.0, on, &label, toggle_pin(key));
-                let mut row = r.inset(12.0, 0.0);
+                let mut row = r;
+                let pin = row.cut_right(40.);
+                let menu = row.cut_right(36.);
+                let action = if on { tr("Unpin from the bar") } else { tr("Pin to the bar") };
+                ui.p.icon(g::PIN, pin, 15., if on { c.accent } else { c.dim });
+                let button = ui.spot(pin, action, 10., toggle_pin(key));
+                button.tip = Some(action.into());
+                button.detail = label.clone();
+                button.role = Role::Toggle(on);
+                ui.icon_button(menu, g::MORE, tr("Menu"), Act::TrayMenu(i)).detail = label.clone();
+                let spot = ui.spot(row, &label, 11., Act::Tray(i));
+                spot.alt = Act::TrayMenu(i);
+                spot.tip = Some(label.clone());
+                let mut row = row.inset(12.0, 0.0);
                 ui.picture(&IconRef::File(format!("tray:{i}")), row.cut_left(22.0).center(16.0, 16.0));
                 row.cut_left(10.0);
-                row.cut_right(54.0);
                 ui.text(&label, row, 13.0, 500, c.text);
             }
         }

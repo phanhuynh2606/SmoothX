@@ -1,5 +1,13 @@
 # Changes
 
+## 1.1.0
+
+- Arrange desktop widgets, choose templates and toggle click-through with Alt+Space.
+- Add Vietnamese lunar calendar events and view them alongside solar dates.
+- Control Dock and taskbar visibility separately and choose Classic or Modern Genie animations.
+- Style Windows File Explorer with a tinted sidebar, glass navigation controls and optional folder icons. The file list and preview keep their original contrast.
+- Explore the updated interactive desktop demo on GitHub Pages.
+
 ## 1.0.0
 
 - Choose SmoothX, MacBook Pro, Liquid Glass, Classic, Minimal or Custom. Preview changes, undo edits and save custom themes in the Theme Editor.

@@ -1,4 +1,5 @@
 //! Live pictures of other windows, drawn by the window manager on top of everything else in ours.
+pub mod genie;
 use smooth_shapes::{rect, Rect};
 use std::ffi::c_void;
 use windows::core::*;

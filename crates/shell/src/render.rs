@@ -42,6 +42,10 @@ pub fn run(args: &[String]) -> Result<()> {
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let sample = |wall| {
             let mut st = demo(!has("light"), wall, val("accent").and_then(Color::parse));
+            if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
+                let tint = smooth_core::color::accent(&p.rgba());
+                st.cover = Some((Arc::new(p.clone()), Bitmap::new(p.w, p.h, p.bgra), tint));
+            }
             if let Some(profile) = val("profile").and_then(|s| Profile::ALL.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))) {
                 st.cfg.switch_profile(profile);
             }
@@ -71,6 +75,12 @@ pub fn run(args: &[String]) -> Result<()> {
                     st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true });
                 }
                 if preset == VisualPreset::Custom {
+                    use smooth_core::config::MenuLayout;
+                    st.cfg.menu.layout = match val("layout") {
+                        Some("corners") => MenuLayout::Corners,
+                        Some("cluster") => MenuLayout::Cluster,
+                        _ => MenuLayout::Full,
+                    };
                     st.cfg.menu.zones.insert(Island::Notes, smooth_core::config::Zone::Center);
                     st.cfg.menu.zones.insert(Island::Network, smooth_core::config::Zone::Right);
                     st.cfg.menu.radius = Some(10);
@@ -115,7 +125,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 st.cfg.menu.widgets.insert(Island::Memory, WidgetStyle { compact: true, color: "#4ade80".into(), ..Default::default() });
                 st.cfg.menu.widgets.insert(Island::Cpu, WidgetStyle { icon: WidgetIcon::Hidden, label: "CPU".into(), color: "#7aa2f7".into(), compact: false });
                 if has("drag") {
-                    st.drop_zone = Some((1, Island::Notes, Zone::Center));
+                    st.drop_zone = Some((1, views::menu_bar::Part::Widget(Island::Notes), Zone::Center));
                 }
             }
             st.cfg.bar.dual |= has("dual");
@@ -136,6 +146,33 @@ pub fn run(args: &[String]) -> Result<()> {
             gfx.shared.set_family(font);
         }
         st.style_palette();
+        if name == "settings-desktop" || has("cards") {
+            use smooth_core::config::{DeskWidget::*, Placement, WidgetTemplate};
+            st.cfg.look.widget_template = match val("template") {
+                Some("glass") => WidgetTemplate::Glass,
+                Some("minimal") => WidgetTemplate::Minimal,
+                _ => WidgetTemplate::Color,
+            };
+            st.displays.insert(1, "DISPLAY1".into());
+            let mut cards = std::collections::BTreeMap::new();
+            for (kind, x, y, size) in [(Clock, 24, 96, 0), (Weather, 216, 96, 0), (Calendar, 408, 96, 2), (Cpu, 24, 272, 0), (Memory, 216, 272, 0), (Network, 792, 96, 1), (Music, 792, 272, 1)] {
+                cards.insert(kind, Placement { x, y, size });
+            }
+            if has("all-cards") {
+                cards.insert(Notes, Placement { x: 24, y: 448, size: 0 });
+                cards.insert(Battery, Placement { x: 216, y: 448, size: 0 });
+                cards.insert(Weather, Placement { x: 24, y: 96, size: 1 });
+                cards.insert(Clock, Placement { x: 24, y: 272, size: 0 });
+                cards.insert(Cpu, Placement { x: 408, y: 448, size: 1 });
+                cards.insert(Network, Placement { x: 792, y: 448, size: 1 });
+                cards.insert(Music, Placement { x: 792, y: 96, size: 2 });
+            }
+            st.cfg.desktop.insert("DISPLAY1".into(), cards);
+        }
+        if let Some(style) = val("genie") {
+            use smooth_core::config::GenieStyle;
+            st.cfg.genie.style = if style == "modern" { GenieStyle::Modern } else { GenieStyle::Classic };
+        }
         if name == "settings-themeeditor" {
             use smooth_core::themes::{Command, Section, Session};
             let mut session = Session::new(&st.cfg);
@@ -164,10 +201,6 @@ pub fn run(args: &[String]) -> Result<()> {
             let staged = || {
                 let mut st = sample(None);
                 st.notes[0].face = val("face").map(|f| smooth_core::toast::Face { path: f.into(), round: true });
-                if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
-                    let tint = smooth_core::color::accent(&p.rgba());
-                    st.cover = Some((Arc::new(p.clone()), Bitmap::new(p.w, p.h, p.bgra), tint));
-                }
                 st
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
@@ -281,6 +314,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Start(Launcher::Spotlight)
         }
         "start" => What::Start(Launcher::Start),
+        "search-files" => {
+            st.selected = 0;
+            st.field = Some(Field::Search);
+            st.drafts.insert(Field::Search, TextBox::new("Studio"));
+            st.results = ["Studio", "Studio.pdf", "Studio.docx", "Studio.xlsx", "Studio.zip", "Studio.ts", "Studio.txt"]
+                .into_iter()
+                .map(|name| crate::search::file_hit(&os::files::Hit { name: name.into(), path: format!(r"C:\Projects\{name}"), folder: name == "Studio" }))
+                .collect();
+            What::Start(Launcher::Spotlight)
+        }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);
@@ -687,11 +730,17 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, width: f32, heigh
         }
         match list.first() {
             None => {
+                if let Some(cards) = st.cfg.desktop.get("DISPLAY1") {
+                    for (&kind, &pos) in cards {
+                        let r = crate::desktop::bounds(pos, ctx);
+                        p.inner(r, |p| crate::desktop::draw(&mut Ui::new(p, st, ctx), kind, false, None));
+                    }
+                }
                 let all = layout::islands(st, sh, &mut ctx, None);
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    if !(st.cfg.bar.menu_bar() && i == Island::Pill) {
+                    if !views::menu_bar::plain(st, &what) {
                         glass(p, st, r, views::radius(st, &what, r.h));
                     }
                     view(p, st, ctx, &what, r);
@@ -705,6 +754,63 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, width: f32, heigh
         }
     })?;
     Ok((pw, ph, px))
+}
+
+#[test]
+fn lunar_month_keeps_the_event_field_and_day_targets_on_screen() {
+    let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+    let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+    let gfx = Gfx::new().unwrap();
+    let mut st = demo(true, None, None);
+    st.month = true;
+    st.cfg.general.week_starts_monday = true;
+    st.day = Date::new(2026, 3, 1);
+    st.own = (0..4).map(|i| OwnEvent { title: i.to_string(), start: st.day.at(i * 60) }).collect();
+    for enabled in [true, false] {
+        st.cfg.home.lunar = Some(enabled);
+        for height in [720., 768., 1080.] {
+            let ctx = Ctx { w: 1280., h: height, monitor: 1, apps: 0 };
+            let (w, h) = views::home::size(&st, ctx);
+            gfx.offscreen(w as u32, h as u32, 1., |p| {
+                let mut ui = Ui::new(p, &st, ctx);
+                views::home::draw(&mut ui);
+                let spots = &ui.out.spots;
+                let add = spots.iter().find(|s| matches!(s.act, Act::Field(Field::Agenda))).unwrap();
+                assert!(add.r.h >= 32. && add.r.bottom() <= h);
+                let days = spots.iter().filter(|s| matches!(s.act, Act::Day(_)) && matches!(s.role, Role::Radio(_))).collect::<Vec<_>>();
+                assert_eq!(days.len(), 42);
+                assert!(days.iter().all(|s| s.label.contains(tr("Lunar")) == enabled));
+            })
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+fn bar_settings_offer_separate_menu_and_dock_visibility() {
+    use smooth_core::config::Hide;
+    let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+    let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+    let gfx = Gfx::new().unwrap();
+    let mut st = demo(true, None, None);
+    st.cfg.bar = Bar { visual_preset: VisualPreset::Custom, hide: Hide::Never, dock_hide: Some(Hide::Covered), ..Default::default() };
+    let ctx = Ctx { w: 1366., h: 768., monitor: 1, apps: 0 };
+    gfx.offscreen(612, 500, 1., |p| {
+        let mut ui = Ui::new(p, &st, ctx);
+        views::body(&mut ui, &What::Settings(Page::Bar));
+        let mut cfg = st.cfg.clone();
+        for (row, label, expected) in [
+            ("Dock", "Hide by itself", (Hide::Never, Some(Hide::Always))),
+            ("Menu Bar", "When in the way", (Hide::Covered, Some(Hide::Always))),
+            ("Dock", "Always visible", (Hide::Covered, Some(Hide::Never))),
+        ] {
+            let button = ui.out.spots.iter().find(|s| s.detail == tr(row) && s.label == tr(label)).unwrap();
+            let Act::Set(set) = &button.act else { panic!("missing visibility action") };
+            set(&mut cfg);
+            assert_eq!((cfg.bar.hide, cfg.bar.dock_hide), expected);
+        }
+    })
+    .unwrap();
 }
 
 #[test]
@@ -759,6 +865,57 @@ fn overflow_and_magnified_targets_fit_every_dock_edge() {
 }
 
 #[test]
+fn mac_dock_uses_one_explorer_slot_with_a_folder_menu() {
+    let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+    let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+    let gfx = Gfx::new().unwrap();
+    let mut st = demo(true, None, None);
+    st.cfg.bar.visual_preset = VisualPreset::MacBookPro;
+    st.wins[0].exe = r"C:\Windows\explorer.exe".into();
+    let id = st.explorer_id().unwrap();
+    assert!(!st.tasks_on(1).iter().any(|t| t.id == id));
+    let mut ctx = Ctx { w: 1366., h: 768., monitor: 1, apps: 0 };
+    let dock = layout::islands(&st, &gfx.shared, &mut ctx, None).into_iter().find(|r| r.0 == Island::Apps).unwrap().1;
+    let mut out = Out::default();
+    gfx.offscreen(1366, 768, 1., |p| out = view(p, &st, ctx, &What::Island(Island::Apps), dock)).unwrap();
+    assert_eq!(out.sprites.iter().filter(|s| s.key == id).count(), 1);
+    assert!(matches!(out.spots[0].alt, Act::Open(What::Menu(Menu::Explorer))));
+    assert!(matches!(&out.spots[0].act, Act::App(app) if app == id));
+    st.wins.clear();
+    gfx.offscreen(1366, 768, 1., |p| out = view(p, &st, ctx, &What::Island(Island::Apps), dock)).unwrap();
+    assert!(matches!(&out.spots[0].act, Act::Url(path) if path == "explorer.exe"));
+}
+
+#[test]
+fn mac_widgets_keep_transport_buttons_inside_cards_and_out_of_edit_mode() {
+    let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+    let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+    let gfx = Gfx::new().unwrap();
+    let mut st = demo(true, None, None);
+    st.cfg.bar.visual_preset = VisualPreset::MacBookPro;
+    let ctx = Ctx { w: 1366., h: 768., monitor: 1, apps: 0 };
+    use smooth_core::config::{DeskWidget, Placement};
+    for size in 0..=2 {
+        let area = crate::desktop::bounds(Placement { x: 24, y: 96, size }, ctx);
+        for editing in [None, Some(size)] {
+            for &kind in DeskWidget::ALL {
+                gfx.offscreen(area.w as u32, area.h as u32, 1., |p| {
+                    let mut ui = Ui::new(p, &st, ctx);
+                    crate::desktop::draw(&mut ui, kind, false, editing);
+                    let buttons = &ui.out.spots;
+                    assert_eq!(buttons.len(), if kind == DeskWidget::Music && editing.is_none() { 3 } else { 0 });
+                    for s in buttons {
+                        assert!(matches!(s.act, Act::Media(_)));
+                        assert!(s.r.x >= 0. && s.r.right() <= area.w && s.r.y >= 0. && s.r.bottom() <= area.h);
+                    }
+                })
+                .unwrap();
+            }
+        }
+    }
+}
+
+#[test]
 fn menu_controls_fit_their_painted_row_and_follow_the_live_source() {
     let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
     let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
@@ -783,7 +940,9 @@ fn menu_controls_fit_their_painted_row_and_follow_the_live_source() {
             st.cfg.menu.notch = mode;
             let spots = paint_row(&st, w, Island::Status);
             assert!(spots.iter().any(|s| matches!(s.act, Act::Toggle(What::Home))));
-            assert!(spots.iter().any(|s| matches!(s.act, Act::Toggle(What::Quick(Quick::Main)))));
+            for target in [Quick::Main, Quick::Wifi, Quick::Sound] {
+                assert_eq!(spots.iter().filter(|s| matches!(s.act, Act::Toggle(What::Quick(q)) if q == target)).count(), 1);
+            }
             assert!(spots.iter().any(|s| matches!(s.act, Act::Toggle(What::Widget(Island::Notes)))));
             assert!(spots.iter().any(|s| matches!(s.act, Act::Open(What::Menu(Menu::Bar)))));
             let center = (w - 240.) / 2.;
@@ -793,6 +952,10 @@ fn menu_controls_fit_their_painted_row_and_follow_the_live_source() {
             }
         }
     }
+    let spots = paint_row(&st, 1366., Island::Status);
+    let clock = spots.iter().find(|s| matches!(s.act, Act::Toggle(What::Home))).unwrap();
+    assert!(clock.r.x > 683.);
+    assert!(spots.iter().any(|s| matches!(s.act, Act::Toggle(What::Start(Launcher::Spotlight)))));
     st.active = 0;
     let fallback = paint_row(&st, 1051., Island::Status);
     assert!(fallback.iter().any(|s| s.label == smooth_core::APP && matches!(s.act, Act::Open(What::Menu(Menu::Bar)))));

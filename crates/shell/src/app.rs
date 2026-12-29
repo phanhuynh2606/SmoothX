@@ -42,6 +42,7 @@ pub enum Tick {
     /// Something the pill shows has run out.
     Pill,
     Windows,
+    Explorer,
     /// Is anything covering a screen?
     Look,
     Cover,
@@ -60,6 +61,8 @@ pub enum Tick {
     /// Is the window on the pointer still wanted there?
     Haul,
     WidgetDrag,
+    DesktopEdit,
+    Genie,
     /// Icons of what is being started hop again.
     Hop,
     Switcher,
@@ -202,11 +205,14 @@ pub struct App {
     host: isize,
     pub to: Services,
     pub screens: Vec<Overlay>,
+    pub desktop: crate::desktop::Desktop,
+    pub genie: Option<crate::genie::Flight>,
     pub shown: Shown,
     pub dirty: u32,
     timers: Vec<(Tick, Instant)>,
     pub unsaved: Unsaved,
     lister: wins::Lister,
+    pub explorer: crate::explorer::Frames,
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
@@ -244,7 +250,7 @@ pub struct App {
     pub revealed: Option<(isize, Edge)>,
     pub pending_edge: Option<(isize, Edge)>,
     pub game: bool,
-    visible: bool,
+    pub visible: bool,
     /// The player whose sound moves the bars.
     listening: Option<String>,
     used: (String, i64),
@@ -383,11 +389,14 @@ impl App {
             host,
             to,
             screens: vec![],
+            desktop: Default::default(),
+            genie: None,
             shown: Shown::default(),
             dirty: topic::ALL,
             timers: vec![],
             unsaved: Unsaved::default(),
             lister: wins::Lister::default(),
+            explorer: Default::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
             agents_at: None,
@@ -439,12 +448,19 @@ impl App {
             a.unsaved.stash = true;
             a.after(Tick::Save, 1000);
         }
+        a.st.through_key = (!run.trial).then(|| win::register_through(a.host));
         a.look();
         a.windows();
         a.build()?;
         // take_over reserves space after asking Explorer to hide its bar. Reserving it
         // in build would queue a strip helper per screen ahead of that request.
         a.take_over();
+        a.explorer_menu();
+        if a.st.cfg.general.known_icons && !run.trial {
+            if let Err(e) = crate::folder_icon::personal(true) {
+                a.say("File Explorer", &e.to_string());
+            }
+        }
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
@@ -565,6 +581,7 @@ impl App {
                 let _ = s.refresh(&self.st, self.motion, &self.shown, topic::ALL);
             }
         }
+        self.desktop.refresh(&self.gfx, &self.st, &self.screens, dirty, self.game || !self.visible);
         let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
         if std::mem::take(&mut self.reveal) {
@@ -606,7 +623,10 @@ impl App {
         } else if !self.st.developer_busy && !self.waiting(Tick::Developer) {
             self.after(Tick::Developer, 0);
         }
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.visual_preset != smooth_core::config::VisualPreset::Minimal && self.st.cfg.bar.order.iter().any(measured);
+        let stats = self.desktop.needs_stats()
+            || self.visible && !self.game && self.panel() == Some(&What::Settings(Page::Desktop))
+            || widget.is_some_and(|i| measured(&i))
+            || bar && self.st.cfg.bar.visual_preset != smooth_core::config::VisualPreset::Minimal && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -729,6 +749,9 @@ impl App {
             }
             Tick::Haul => self.haul(),
             Tick::WidgetDrag => self.widget_escape(false),
+            Tick::DesktopEdit => self.desktop_tick(),
+            Tick::Explorer => self.style_explorer(),
+            Tick::Genie => self.genie_tick(),
             Tick::Look => {
                 self.look_around();
                 self.after(Tick::Look, 2000);
@@ -847,6 +870,9 @@ impl App {
     // What the system says.
 
     fn event(&mut self, e: Ev) {
+        if self.desktop_event(&e) {
+            return;
+        }
         match e {
             Ev::Active(h, on) => {
                 if !self.screens.iter().any(|s| s.input == h) {
@@ -937,6 +963,7 @@ impl App {
                 self.screen_time();
                 self.save();
             }
+            Ev::ClickThrough => self.toggle_click_through(Through::Shortcut),
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
@@ -1089,6 +1116,13 @@ impl App {
                     self.dirty |= topic::APPS;
                 }
             }
+            Msg::FolderIcons(success) => {
+                self.st.blue_folders = crate::folder_icon::enabled();
+                if success {
+                    self.say("File Explorer", tr("Reopen folders to refresh icons"));
+                }
+                self.dirty |= topic::VIEW;
+            }
             Msg::LaunchFailed(id, ticket) => {
                 if self.starting.get(&id).is_some_and(|l| l.ticket == ticket) {
                     self.stop_hop(&id);
@@ -1158,6 +1192,10 @@ impl App {
             }
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
+            Msg::Windows(wins::Change::Minimize(h)) => {
+                self.minimizing(h);
+                self.after(Tick::Windows, 40);
+            }
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
@@ -1451,6 +1489,8 @@ impl App {
             self.after(Tick::Display, 500);
             return Ok(());
         }
+        self.finish_genie();
+        self.desktop = Default::default();
         self.screens.clear();
         self.st.displays = monitors.iter().map(|m| (m.id, m.name.clone())).collect();
         for m in monitors {
@@ -1618,6 +1658,9 @@ impl App {
     /// Read the list of windows and match them with apps.
     pub fn windows(&mut self) {
         let list = self.lister.list();
+        if self.st.cfg.general.explorer_glass || self.st.cfg.general.explorer_compact {
+            self.after(Tick::Explorer, 160);
+        }
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();
@@ -1758,6 +1801,7 @@ impl App {
             if !full && self.revealed.is_none() {
                 self.revealed = b.edges().iter().copied().find(|e| away(*e) && s.side.shows(if b.dock(*e) { Island::Apps } else { Island::Status }) && self.near(s, *e)).map(|e| (id, e));
             }
+            let flying = !full && self.genie.as_ref().is_some_and(|g| g.monitor == id);
             let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what));
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
@@ -1768,15 +1812,15 @@ impl App {
             let used = panel == Some(false) && !shot || panel.is_none() && menu;
             let dock_used = matches!(self.panel(), Some(What::Windows(_) | What::Widget(Island::Apps)))
                 || b.floating_panels && matches!(self.panel(), Some(What::Start(_)))
-                || self.shown.menu.as_ref().is_some_and(|m| matches!(m.what, What::Menu(Menu::App(_) | Menu::Icon(_) | Menu::Power)));
+                || self.shown.menu.as_ref().is_some_and(|m| matches!(m.what, What::Menu(Menu::App(_) | Menu::Icon(_) | Menu::Explorer | Menu::Power)));
             let side = Side::of(Scene {
                 away: away(menu_edge),
-                revealed: !full && self.revealed == Some((id, menu_edge)),
+                revealed: (!full && self.revealed == Some((id, menu_edge))) || (flying && !b.dual_bar()),
                 used: used && (!b.dual_bar() || !dock_used),
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(full),
             });
-            let side = if b.dual_bar() { side.split(!away(dock_edge) || !full && self.revealed == Some((id, dock_edge)) || used && dock_used) } else { side };
+            let side = if b.dual_bar() { side.split(flying || !away(dock_edge) || !full && self.revealed == Some((id, dock_edge)) || used && dock_used) } else { side };
             if s.side != side {
                 let from = self.along(&self.screens[n]);
                 self.screens[n].step_aside(&self.st, self.motion, side, from);
@@ -1825,7 +1869,7 @@ impl App {
         self.depth(s, e).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
     }
     pub fn hidden_edge(&self, s: &Overlay) -> Option<Edge> {
-        if self.game || self.covered.contains(&s.m.id) {
+        if self.st.click_through || self.game || self.covered.contains(&s.m.id) {
             return None;
         }
         let b = &self.st.cfg.bar;
@@ -1883,6 +1927,7 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        self.desktop.end_edit();
         if what != What::Settings(Page::ThemeEditor) {
             self.cancel_editor();
         }
@@ -1909,8 +1954,8 @@ impl App {
                 return Some(bar.rect);
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
-            let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
-            let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
+            let find = |target: &What| bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
+            let button = find(&what).or_else(|| if matches!(what, What::Quick(_)) { find(&What::Quick(Quick::Main)) } else { None });
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
         if self.game && matches!(what, What::Start(_) | What::Switcher) {
@@ -2019,6 +2064,7 @@ impl App {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
+                self.st.blue_folders = crate::folder_icon::enabled();
                 self.st.claude_ready = matches!(w, What::Settings(Page::Ai)) && c.ai.claude && crate::install::claude_ready();
             }
             _ => {}
@@ -2157,7 +2203,7 @@ impl App {
     }
     /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.
     fn tray_in_panel(&self) -> bool {
-        self.panel() == Some(&What::Quick(Quick::Main))
+        matches!(self.panel(), Some(What::Quick(Quick::Main | Quick::Tray)))
     }
     /// A tray app can only take focus for its menu if the foreground app grants it. Until the menu is gone the bar stays
     /// below it.
@@ -2424,7 +2470,7 @@ impl App {
         let b = &mut self.st.cfg.bar;
         if was.bar.dual_bar() && b.dual_bar() {
             if b.hide != was.bar.hide {
-                b.dock_hide.get_or_insert(was.bar.hide);
+                b.dock_hide.get_or_insert(was.bar.hiding(Edge::Bottom));
             }
             if b.reserve_space != was.bar.reserve_space {
                 b.dock_reserve_space.get_or_insert(was.bar.reserve_space);
@@ -2496,6 +2542,18 @@ impl App {
         if was.bar.visual_preset != now.bar.visual_preset || was.menu.active_app != now.menu.active_app {
             self.refresh_menu();
         }
+        if !self.run.trial && was.general.known_icons != now.general.known_icons {
+            if let Err(e) = crate::folder_icon::personal(now.general.known_icons) {
+                self.st.cfg.general.known_icons = was.general.known_icons;
+                self.say("File Explorer", &e.to_string());
+            }
+        }
+        if was.general.explorer_icons != now.general.explorer_icons || was.general.language != now.general.language {
+            self.explorer_menu();
+        }
+        if was.look.glass != now.look.glass || was.general.explorer_glass != now.general.explorer_glass || was.general.explorer_compact != now.general.explorer_compact {
+            self.style_explorer();
+        }
         if bounce_changed(&was, &now) {
             self.stop_hops();
         }
@@ -2540,6 +2598,9 @@ impl App {
             self.st.weather = None;
             self.st.towns.clear();
             self.later(Tick::Weather, 0);
+        }
+        if was.home.lunar != now.home.lunar {
+            self.dirty |= topic::AGENDA;
         }
         if was.feeds.calendars != now.feeds.calendars {
             self.st.events.clear();
@@ -2586,7 +2647,7 @@ impl App {
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);
         }
-        if was.bar.icon_size != now.bar.icon_size
+        if was.bar.dock_icon() != now.bar.dock_icon()
             || was.menu.thickness != now.menu.thickness
             || was.menu.per_monitor != now.menu.per_monitor
             || was.menu.displays != now.menu.displays
@@ -2605,8 +2666,7 @@ impl App {
             || was.bar.icons != now.bar.icons
             || was.bar.magnify != now.bar.magnify
             || was.bar.magnify_scale != now.bar.magnify_scale
-            || was.bar.magnify_range != now.bar.magnify_range
-            || was.bar.icon_size != now.bar.icon_size
+            || was.bar.dock_icon() != now.bar.dock_icon()
         {
             self.after(Tick::Restyle, 0);
         }
@@ -2644,6 +2704,14 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        if self.st.through_key == Some(true) {
+            win::unregister_through(self.host);
+        }
+        self.finish_genie();
+        self.explorer.clear();
+        if !self.run.trial && self.st.cfg.general.explorer_icons {
+            let _ = crate::folder_icon::menu(false);
+        }
         self.screen_time();
         self.save();
         audio::stop_listening();

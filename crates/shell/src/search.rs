@@ -121,6 +121,11 @@ pub fn query_hits(st: &State, query: &str, web_fallback: bool) -> Vec<Hit> {
             v.push(app_hit(st, &a.id, s + known));
         }
     }
+    if let Some(score) = search::score(q, "File Explorer").max(search::score(q, tr("Files"))).max(search::score(q, "Finder")) {
+        if !v.iter().any(|h| h.title.eq_ignore_ascii_case("File Explorer")) {
+            v.push(hit("File Explorer", "", IconRef::Glyph(g::FOLDER), tr("App"), Act::Url("explorer.exe".into()), score + 40));
+        }
+    }
     let commands: [(&'static str, char, Act); 13] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
@@ -202,6 +207,18 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
+    }
+    #[test]
+    fn finder_and_folders_open_in_explorer() {
+        let mut st = state();
+        st.cfg.bar.visual_preset = smooth_core::config::VisualPreset::MacBookPro;
+        for q in ["Finder", "File Explorer", tr("Files")] {
+            assert!(results(&st, q).iter().any(|h| matches!(&h.act, Act::Url(path) if path=="explorer.exe")));
+        }
+        let folder = [smooth_platform::files::Hit { name: "Studio".into(), path: r"C:\Studio".into(), folder: true }];
+        assert!(accept_files(&mut st, 0, &folder));
+        assert!(matches!(&st.results[0].act, Act::Url(path) if path == &folder[0].path));
+        assert!(matches!(&st.results[0].more[0].2, Act::Reveal(path) if path == &folder[0].path));
     }
     #[test]
     fn late_files_from_an_earlier_identical_query_are_discarded() {

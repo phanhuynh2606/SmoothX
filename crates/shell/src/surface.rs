@@ -505,7 +505,7 @@ impl Page {
                         // It stands on the edge of the screen; the mark turns around its middle.
                         let (horizontal, sign) = direction(&cx.st.cfg.bar);
                         let edge = if sign > 0.0 { 0.0 } else { 1.0 };
-                        let (x, y) = if s.draw == Drawn::Mark && s.key != SAMPLE {
+                        let (x, y) = if matches!(s.draw, Drawn::Mark | Drawn::Launch) && s.key != SAMPLE {
                             (0.5, 0.5)
                         } else if horizontal {
                             (edge, 0.5)
@@ -524,7 +524,7 @@ impl Page {
                         holder.SetCenterPoint(Vector3 { X: x, Y: y, Z: 0.0 })?;
                         if b.magnify && !cx.motion.reduced {
                             let dock = crate::views::bar::Dock::new(b, cx.ctx);
-                            cx.lens.attach(&holder.cast()?, dock.slot * (b.magnify_range as f32 + 0.2) * k, dock.scale, b.vertical())?;
+                            cx.lens.attach(&holder.cast()?, dock.slot * 0.5 * k, dock.scale, b.vertical())?;
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
@@ -613,7 +613,7 @@ impl Page {
         if std::mem::replace(&mut self.turned, on) == on {
             return Ok(());
         }
-        match self.sprites.values().find(|l| l.sprite.draw == Drawn::Mark).and_then(|l| l.pic.as_ref()) {
+        match self.sprites.values().find(|l| matches!(l.sprite.draw, Drawn::Mark | Drawn::Launch)).and_then(|l| l.pic.as_ref()) {
             Some((_, l)) => go(&l.visual, h!("RotationAngleInDegrees"), None, if on { 90.0 } else { 0.0 }, cx.motion.panel(), Duration::ZERO),
             None => Ok(()),
         }
@@ -836,7 +836,7 @@ impl Surface {
             glass.over()?;
         }
         glass.style(style, &cx.st.pal)?;
-        if cx.st.cfg.bar.menu_bar() && *what == What::Island(Island::Pill) {
+        if views::menu_bar::plain(cx.st, what) {
             glass.show_backing(false)?;
         }
         glass.set_anchor(anchor.0, anchor.1)?;
@@ -857,7 +857,7 @@ impl Surface {
             change = views::Change::Page;
         }
         if other || dirty == views::topic::ALL {
-            self.glass.show_backing(!(cx.st.cfg.bar.menu_bar() && *what == What::Island(Island::Pill)))?;
+            self.glass.show_backing(!views::menu_bar::plain(cx.st, what))?;
         }
         self.what = what.clone();
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);

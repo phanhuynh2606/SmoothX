@@ -186,6 +186,27 @@ fn apart(w: &'static Words, part: &str) -> String {
     out + rest
 }
 
+#[derive(Debug)]
+pub struct InvalidLunarDate;
+
+/// In the agenda, “15/8 âm” means the next Vietnamese lunar date, not the selected day.
+pub fn appointment(text: &str, today: Date, page: Date) -> Result<Option<Entry>, InvalidLunarDate> {
+    let mut tokens: Vec<_> = text.split_whitespace().collect();
+    let Some(i) = tokens.windows(2).position(|pair| pair[0].contains('/') && pair[0].starts_with(|c: char| c.is_ascii_digit()) && pair[1].to_lowercase() == "âm") else {
+        return Ok(parse(text, today, page));
+    };
+    let mut end = i + 2;
+    if tokens.get(end).is_some_and(|s| s.to_lowercase() == "lịch") {
+        end += 1;
+    }
+    let leap = tokens.get(end).is_some_and(|s| s.to_lowercase() == "nhuận");
+    let day = crate::lunar::resolve(tokens[i], leap, today).ok_or(InvalidLunarDate)?;
+    tokens.drain(i..end + usize::from(leap));
+    let mut entry = parse(&tokens.join(" "), today, day).ok_or(InvalidLunarDate)?;
+    entry.day = day;
+    Ok(Some(entry))
+}
+
 /// `page` is the day that is meant when the text names none.
 pub fn parse(text: &str, today: Date, page: Date) -> Option<Entry> {
     read(&words(), text, today, page)
@@ -452,6 +473,18 @@ mod tests {
         });
         assert_eq!(wrong.collect::<Vec<_>>(), Vec::<String>::new());
     }
+    #[test]
+    fn lunar_appointments_resolve_before_saving() {
+        let today = Date::new(2026, 3, 2);
+        let e = appointment("Giỗ ông 15/8 âm 09:00", today, today).unwrap().unwrap();
+        assert_eq!(e, Entry { title: "Giỗ ông".into(), day: Date::new(2026, 9, 25), minutes: Some(540) });
+        let e = appointment("Họp 1/6/2025 Âm lịch nhuận", today, today).unwrap().unwrap();
+        assert_eq!(e.day, Date::new(2025, 7, 25));
+        assert_eq!(e.minutes, None);
+        assert!(appointment("Họp 31/8 âm", today, today).is_err());
+        assert_eq!(appointment("Đo âm thanh", today, today).unwrap(), parse("Đo âm thanh", today, today));
+    }
+
     #[test]
     fn a_page_of_another_day() {
         let (t, page) = (Date::new(2026, 12, 24), Date::new(2026, 12, 30));

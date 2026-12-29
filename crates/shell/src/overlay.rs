@@ -646,11 +646,15 @@ impl Overlay {
         [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r)| (*h, px(r.offset(s.rect.x, s.rect.y), k)))).collect()
     }
 
-    /// Take clicks exactly where there is glass.
+    fn interactive_bars(&self, st: &State) -> impl Iterator<Item = &(Island, Surface)> {
+        let through = st.click_through;
+        self.bar.iter().filter(move |(island, s)| self.side.shows(*island) && !(through && matches!(s.what, What::Island(_))))
+    }
+
     fn mask(&mut self, st: &State) {
         let k = self.scale;
         let mut v: Vec<_> = vec![];
-        if self.side != Side::Here && !self.kept_off {
+        if !st.click_through && self.side != Side::Here && !self.kept_off {
             // A thread at the edge brings the bar back.
             let strip = (2.0 * k).round().max(2.0) as i32;
             for edge in st.cfg.bar.edges() {
@@ -661,17 +665,30 @@ impl Overlay {
             }
         }
         let resting: Vec<Rect> = self
-            .bar
-            .iter()
-            .filter(|b| self.side.shows(b.0) && !(st.cfg.bar.menu_bar() && matches!(b.0, Island::Status | Island::Pill)) && matches!(b.1.what, What::Island(_)))
+            .interactive_bars(st)
+            .filter(|b| !(st.cfg.bar.menu_bar() && matches!(b.0, Island::Status | Island::Pill)) && matches!(b.1.what, What::Island(_)))
             .map(|b| self.to_the_edge(st, b.0, b.1.rect))
             .collect();
         for r in resting {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
+        for s in self.interactive_bars(st).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
+            if st.cfg.bar.menu_bar() && st.cfg.menu.click_through_gaps && s.what == What::Island(Island::Status) && st.drop_zone.is_none() {
+                for spot in &s.page.out.spots {
+                    let g = px(spot.r.offset(s.rect.x, s.rect.y), k);
+                    v.push((g.x as i32, g.y as i32, g.right() as i32, g.bottom() as i32, 0));
+                }
+                continue;
+            }
+            if !s.page.out.groups.is_empty() {
+                for group in &s.page.out.groups {
+                    let g = px(group.offset(s.rect.x, s.rect.y), k);
+                    v.push((g.x as i32, g.y as i32, g.right() as i32, g.bottom() as i32, (views::radius(st, &s.what, s.rect.h) * k) as i32));
+                }
+                continue;
+            }
             if st.cfg.bar.menu_bar() && s.what == What::Island(Island::Pill) {
                 for y in 0..r.h as i32 {
                     let dx = (smooth_compose::painter::notch_inset(r.h / k, st.cfg.menu.curve as f32, (y as f32 + 0.5) / k) * k).round() as i32;
@@ -760,7 +777,7 @@ impl Overlay {
     pub fn hit(&self, st: &State, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
         let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop];
         // An open panel covers its neighbours.
-        let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
+        let (open, rest): (Vec<_>, Vec<_>) = self.interactive_bars(st).partition(|b| !matches!(b.1.what, What::Island(_)));
         slots.extend(open.into_iter().chain(rest.into_iter().rev()).map(|b| Slot::Bar(b.0)));
         slots.into_iter().find_map(|s| {
             let f = self.surface(s)?;
@@ -778,6 +795,9 @@ impl Overlay {
                 })
             };
             let (lx, ly) = f.local(x, y).or_else(below)?;
+            if !f.page.out.groups.is_empty() && !f.page.out.groups.iter().any(|r| r.contains(lx, ly)) {
+                return None;
+            }
             if st.cfg.bar.menu_bar() && f.what == What::Island(Island::Pill) && lx.min(f.rect.w - lx) < smooth_compose::painter::notch_inset(f.rect.h, st.cfg.menu.curve as f32, ly) {
                 return None;
             }

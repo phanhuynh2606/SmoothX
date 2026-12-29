@@ -51,6 +51,8 @@ impl App {
                     }
                 }
             }
+            Act::ClickThrough(mode) => self.toggle_click_through(mode),
+            Act::ArrangeDesktop => self.arrange_desktop(),
             Act::TestBounce => {
                 self.starts(SAMPLE);
             }
@@ -156,7 +158,7 @@ impl App {
                 if let Some(id) = self.st.owner.get(&h).cloned() {
                     self.poke(&id, Poke::Focus);
                 }
-                wins::activate(h);
+                self.activate_window(h);
             }
             Act::ShowDesktop => self.show_desktop(),
             Act::CloseWindow(h) => {
@@ -452,6 +454,18 @@ impl App {
             }
             Act::ThemeEdit(cmd) => self.theme_command(cmd),
             Act::Set(f) => self.customize(|c| f(c)),
+            Act::BlueFolders(on) => {
+                let link = self.link.clone();
+                util::thread("folder-icons", move || {
+                    let result = crate::folder_icon::request(on);
+                    if let Err(e) = &result {
+                        if e.code() != windows::Win32::Foundation::ERROR_CANCELLED.to_hresult() {
+                            crate::install::failed(e);
+                        }
+                    }
+                    link.send(jobs::Msg::FolderIcons(result.unwrap_or(false)));
+                });
+            }
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
                     self.say(tr("That did not work"), &e.message());
@@ -510,18 +524,19 @@ impl App {
             Some(i) if w.len() == 1 => {
                 self.close(false);
                 self.poke(id, Poke::Dip);
+                self.minimizing(w[i]);
                 wins::minimize(w[i]);
             }
             Some(_) => {
                 self.close(false);
                 self.poke(id, Poke::Focus);
                 // The one at the very back comes next, so clicking again goes through all of them.
-                wins::activate(*w.last().unwrap());
+                self.activate_window(*w.last().unwrap());
             }
             None => {
                 self.close(false);
                 self.poke(id, Poke::Focus);
-                wins::activate(first);
+                self.activate_window(first);
             }
         }
     }
@@ -534,7 +549,7 @@ impl App {
         };
         self.close(false);
         self.poke(id, Poke::Focus);
-        wins::activate(w);
+        self.activate_window(w);
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();
@@ -659,8 +674,16 @@ impl App {
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
-                let page = if f == Field::Agenda { self.st.day } else { today };
-                let Some(e) = quickadd::parse(&text, today, page) else { return };
+                let entry = if f == Field::Agenda {
+                    let Ok(entry) = quickadd::appointment(&text, today, self.st.day) else {
+                        self.say(tr("That did not work"), if smooth_core::i18n::language_code() == "vi" { "Kiểm tra tên sự kiện, ngày âm và tháng nhuận." } else { "Giỗ ông 15/8 âm 09:00" });
+                        return;
+                    };
+                    entry
+                } else {
+                    quickadd::parse(&text, today, today)
+                };
+                let Some(e) = entry else { return };
                 let day = e.day;
                 match (f, e.minutes) {
                     (Field::Todo, None) => {
@@ -670,9 +693,7 @@ impl App {
                     (_, m) => {
                         self.st.own.push(OwnEvent { title: e.title, start: day.at(m.unwrap_or(0)) });
                         self.events_changed();
-                        if f == Field::Todo {
-                            self.st.day = day;
-                        }
+                        self.st.day = day;
                     }
                 }
                 clear(self);

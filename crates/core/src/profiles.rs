@@ -35,6 +35,7 @@ struct Desktop {
     dual: bool,
     radius: f32,
     icon_size: f32,
+    mac_icon_size: Option<f32>,
     reserve_space: bool,
     hide: Hide,
     quiet: bool,
@@ -65,6 +66,7 @@ impl Desktop {
             dual: profile == Profile::Developer,
             radius: bar.radius,
             icon_size: bar.icon_size,
+            mac_icon_size: None,
             reserve_space: bar.reserve_space,
             hide: if profile == Profile::Gaming { Hide::Covered } else { Hide::Never },
             quiet: matches!(profile, Profile::Focus | Profile::Gaming),
@@ -85,6 +87,7 @@ impl Config {
             dual: self.bar.dual,
             radius: self.bar.radius,
             icon_size: self.bar.icon_size,
+            mac_icon_size: self.bar.mac_icon_size,
             reserve_space: self.bar.reserve_space,
             hide: self.bar.hide,
             quiet: self.alerts.do_not_disturb,
@@ -100,6 +103,7 @@ impl Config {
         self.bar.dual = next.dual;
         self.bar.radius = next.radius;
         self.bar.icon_size = next.icon_size;
+        self.bar.mac_icon_size = next.mac_icon_size;
         self.bar.reserve_space = next.reserve_space;
         self.bar.hide = next.hide;
         self.alerts.do_not_disturb = next.quiet;

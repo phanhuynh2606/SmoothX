@@ -41,7 +41,10 @@ def check_link(source, value):
 page = Page()
 page.feed((SITE / "index.html").read_text(encoding="utf-8"))
 page.close()
-assert {"demo", "download", "guide", "compare"} <= page.ids
+assert {"demo", "download", "guide", "compare", "tiles", "widgetToggle", "expand", "middle", "charts"} <= page.ids
+script = (SITE / "app.js").read_text(encoding="utf-8")
+missing = set(re.findall(r"byId\('([^']+)'\)", script)) - page.ids
+assert not missing, f"Missing demo elements: {missing}"
 for link in page.links:
     check_link("index.html", link)
 

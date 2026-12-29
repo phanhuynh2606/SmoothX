@@ -44,7 +44,11 @@ fn top_row(st: &State, ctx: Ctx, grown: Option<(Island, (f32, f32))>, out: &mut 
     let preset = st.cfg.bar.visual_preset;
     let margin = m.margin(preset, ctx.w);
     let y = m.top(preset);
-    let rail = rect(margin, y, ctx.w - 2.0 * margin, st.thickness(ctx.monitor) as f32);
+    let mut width = ctx.w - 2.0 * margin;
+    if preset == smooth_core::config::VisualPreset::Custom && m.layout == smooth_core::config::MenuLayout::Cluster {
+        width = width.min(960.);
+    }
+    let rail = rect((ctx.w - width) * 0.5, y, width, st.thickness(ctx.monitor) as f32);
     if let Some((i, (w, h))) = grown {
         let w = w.min(rail.w);
         let x = if i == Island::Status {

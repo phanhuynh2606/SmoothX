@@ -34,11 +34,11 @@ impl Dock {
         let slot = (icon * scale + 4.0).ceil().max(42.0);
         // On short screens leave a route to Start, overflow and the bin.
         let available = if b.vertical() { ctx.h - 144.0 } else { ctx.w - 64.0 };
-        let slot = slot.min(((available - 2.0 * padding - button * (1 + b.recycle_bin as u8) as f32) / 2.0).floor().max(icon + 2.0));
+        let slot = slot.min(((available - 2.0 * padding - button * (1 + b.recycle_bin as u8) as f32) / if b.mac() { 3. } else { 2. }).floor().max(icon + 2.0));
         Self { slot, thickness, padding, margin, scale: scale.min((slot - 2.0) / icon), button }
     }
     pub fn fixed(&self, b: &Bar) -> f32 {
-        self.padding * 2.0 + self.slot + self.button * b.recycle_bin as u8 as f32
+        self.padding * 2.0 + self.slot * if b.mac() { 2. } else { 1. } + self.button * b.recycle_bin as u8 as f32
     }
 }
 /// The sprite of the mark, among those of the apps.
@@ -297,7 +297,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(36.0, |ui, r| {
             let q = r.center(36.0, 32.0);
             ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
+            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Tray)));
         });
     }
     f.gap(5.0);
@@ -515,9 +515,27 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         ui.p.fill(orient(rect(r.x - 0.5, r.h * 0.21, 1.0, r.h * 0.58)), 0.5, c.faint.alpha(0.55));
     };
     f.gap(d.padding);
+    if b.mac() {
+        f.add(d.slot, |ui, r| {
+            let a = orient(r);
+            let open = st.explorer_id();
+            let key = open.unwrap_or("files:");
+            ui.out.sprites.push(Sprite { key: key.into(), r: a.center(icon, icon), draw: Drawn::Folder, magnify: true });
+            if open.is_some() && b.indicator != Indicator::Hidden {
+                let y = if b.dock_edge == DockEdge::Left { 2.6 } else { r.bottom() - 6. };
+                ui.out.sprites.push(Sprite { key: "dot:files:".into(), r: orient(rect(r.cx() - 2., y, 4., 3.4)), draw: Drawn::Dot(c.text), magnify: false });
+            }
+            let name = "File Explorer";
+            let action = open.map_or_else(|| Act::Url("explorer.exe".into()), |id| Act::App(id.into()));
+            let s = ui.spot(a, name, 11., action);
+            s.tip = Some(name.into());
+            s.pic = Some(key.into());
+            s.alt = Act::Open(What::Menu(Menu::Explorer));
+        });
+    }
     f.add(d.slot, |ui, r| {
         let a = orient(r);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
+        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: if b.mac() { Drawn::Launch } else { Drawn::Mark }, magnify: true });
         let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start(st.cfg.search.button)));
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
@@ -544,14 +562,12 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let icon = orient(r.center(icon, icon).offset(0.0, if reverse { 1.0 } else { -1.0 }));
             // The contact shadow belongs to the glass, never to the moving picture.
             ui.p.fill(icon.offset(0.0, 1.5).inset(2.0, 1.0), icon.w * 0.27, Color::BLACK.alpha(0.11));
-            let draw = match ui.st.app_icon(&t.id) {
-                Some(b) => Drawn::Icon(b, 1.0),
-                None => Drawn::Letter(name),
-            };
+            let draw = mac::app(ui.st, &t.id, name);
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
             if !t.windows.is_empty() && (alert || b.indicator != Indicator::Hidden) {
                 let w = match b.indicator {
                     Indicator::Pill => 14.0,
+                    Indicator::Auto if b.mac() => 4.,
                     Indicator::Auto if on => 16.0,
                     Indicator::Auto if t.windows.len() > 1 => 9.0,
                     _ => 4.0,
@@ -559,7 +575,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 let col = if alert {
                     c.warn
                 } else if on {
-                    Color::parse(&b.active_color).unwrap_or(c.accent)
+                    Color::parse(&b.active_color).unwrap_or(if b.mac() { c.text } else { c.accent })
                 } else {
                     c.faint
                 };
@@ -579,8 +595,16 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     if b.recycle_bin {
         f.add(d.button, |ui, r| {
             divider(ui, r);
-            ui.p.icon(g::DELETE, orient(r), icon.min(30.0), c.text);
+            if b.mac() {
+                let size = icon.min((d.button - 4.) / d.scale);
+                ui.out.sprites.push(Sprite { key: "bin:".into(), r: orient(r).center(size, size), draw: Drawn::Bin, magnify: true });
+            } else {
+                ui.p.icon(g::DELETE, orient(r), icon.min(30.0), c.text);
+            }
             let s = ui.spot(orient(r), tr("Recycle Bin"), 11.0, Act::RecycleBin);
+            if b.mac() {
+                s.pic = Some("bin:".into());
+            }
             s.tip = Some(tr("Recycle Bin").into());
             s.alt = Act::Open(What::Menu(Menu::Bar));
         });

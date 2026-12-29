@@ -43,13 +43,13 @@ macro_rules! appearance {
 }
 
 appearance! {
-    Menu {bar.visual_preset:VisualPreset,menu.thickness:u8,menu.margin:Option<u8>,menu.radius:Option<u8>,menu.active_app:bool},
-    Dock {bar.icon_size:f32,bar.magnify:bool,bar.magnify_scale:f32,bar.magnify_range:u8,bar.indicator:Indicator,bar.active_color:String},
+    Menu {bar.visual_preset:VisualPreset,menu.layout:MenuLayout,menu.thickness:u8,menu.margin:Option<u8>,menu.radius:Option<u8>,menu.active_app:bool},
+    Dock {bar.icon_size:f32,bar.mac_icon_size:Option<f32>,bar.magnify:bool,bar.magnify_scale:f32,bar.magnify_range:u8,bar.indicator:Indicator,bar.active_color:String},
     Notch {menu.notch:Notch,menu.width:u16,menu.height:u8,menu.curve:u8,menu.music:bool,menu.timer:bool,menu.volume:bool,menu.calendar:bool,menu.notifications:bool,menu.downloads:bool},
     Glass {look.theme:Theme,look.glass:Glass,look.tint:f32,look.opacity:u8,look.rim:u8,look.shadow:String,look.spread:u8,look.offset:i8,menu.blur:u8,menu.highlight:bool},
     Colors {look.accent:String,look.text:String,look.font:String,look.bar_scale:u8,look.panel_scale:u8,look.bar_weight:u16,look.panel_weight:u16},
     Animation {look.style:MotionStyle,look.speed:MotionSpeed,bar.launch_bounce:Option<bool>,bar.bounce_height:u8,bar.bounce_speed:f32,bar.max_hops:u8},
-    Widgets {menu.clock:Zone,menu.battery:Zone,menu.zones:BTreeMap<Island,Zone>,menu.widgets:BTreeMap<Island,WidgetStyle>},
+    Widgets {menu.clock:Zone,menu.mac_clock:Option<Zone>,menu.sound:Option<Zone>,menu.battery:Zone,menu.zones:BTreeMap<Island,Zone>,menu.widgets:BTreeMap<Island,WidgetStyle>},
     Panels {bar.floating_panels:bool,bar.animate_panels:bool,bar.animate_content:bool,bar.animate_notch:bool,bar.press_feedback:bool}
 }
 

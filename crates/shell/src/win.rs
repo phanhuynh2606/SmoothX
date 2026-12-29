@@ -42,6 +42,7 @@ pub enum Ev {
     Lost,
     Wheel(isize, i32, i32, i32),
     Key(u16),
+    ClickThrough,
     Char(char),
     Ime(Ime),
     Active(isize, bool),
@@ -85,6 +86,18 @@ thread_local! {
 }
 
 pub const WAKE: u32 = WM_APP + 1;
+pub const THROUGH_KEY: &str = "Alt + Space";
+const THROUGH_ID: i32 = 10;
+
+pub fn register_through(host: isize) -> bool {
+    unsafe { RegisterHotKey(Some(hwnd(host)), THROUGH_ID, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32).is_ok() }
+}
+pub fn unregister_through(host: isize) {
+    unsafe {
+        let _ = UnregisterHotKey(Some(hwnd(host)), THROUGH_ID);
+    }
+}
+
 /// Callback of the reserved strips.
 pub const STRIP: u32 = WM_APP + 2;
 
@@ -241,6 +254,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 // This is what gives the window the keyboard.
                 return DefWindowProcW(h, m, w, l);
             }
+            WM_HOTKEY if w.0 == THROUGH_ID as usize => push(Ev::ClickThrough),
             WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
             WM_SETTINGCHANGE => push(Ev::Settings(w.0 as u32)),
             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
@@ -316,6 +330,29 @@ pub fn host() -> Result<isize> {
         let _ = ChangeWindowMessageFilterEx(h, call_message(), MSGFLT_ALLOW, None);
         smooth_platform::clipboard::watch(id(h));
         Ok(id(h))
+    }
+}
+
+pub fn floating_window(title: &str, through: bool) -> Result<isize> {
+    unsafe {
+        let mut style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        if through {
+            style |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
+        }
+        let h = CreateWindowExW(style, CLASS, &HSTRING::from(title), WS_POPUP, 0, 0, 1, 1, None, None, Some(GetModuleHandleW(None)?.into()), None)?;
+        if through {
+            let _ = SetPropW(h, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
+            SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA).inspect_err(|_| destroy(id(h)))?;
+        }
+        let on = BOOL(1);
+        use windows::Win32::Graphics::Dwm::*;
+        let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
+        Ok(id(h))
+    }
+}
+pub fn behind(h: isize) {
+    unsafe {
+        let _ = SetWindowPos(hwnd(h), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 }
 

@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="SmoothX cho Windows 11. Thử Dock, thanh menu và widget trên desktop trong bản demo tương tác.">
   <title>SmoothX · Windows 11</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="landscape.js"></script>
@@ -10,20 +11,25 @@
 </head>
 <body>
 <header>
-  <a class="brand" href="#home"><svg width="30" height="30" viewBox="0 0 30 30" fill="var(--accent)" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="6"/><rect x="16" y="2" width="12" height="12" rx="4"/><rect x="2" y="16" width="12" height="12" rx="4"/><rect x="16" y="16" width="12" height="12" rx="6"/></svg>SmoothX</a>
+  <a class="brand" href="#home"><svg width="30" height="30" viewBox="0 0 30 30" fill="currentColor" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="6"/><rect x="16" y="2" width="12" height="12" rx="4"/><rect x="2" y="16" width="12" height="12" rx="4"/><rect x="16" y="16" width="12" height="12" rx="6"/></svg>SmoothX</a>
   <nav><a href="#demo">Demo</a><a href="#compare" data-en="Compare">So sánh</a><a href="#guide" data-en="Guide">Hướng dẫn</a></nav>
-  <div class="group" id="language"><button lang="vi" aria-pressed="true">VI</button><button lang="en" aria-pressed="false">EN</button></div>
+  <div class="row actions"><div class="group" id="language"><button lang="vi" aria-pressed="true">VI</button><button lang="en" aria-pressed="false">EN</button></div>
+    <a class="cta primary" href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span data-en="Download">Tải xuống</span></a>
+  </div>
 </header>
 <main id="home">
   <div class="hero">
-    <h1>SmoothX <span data-en="for Windows 11">cho Windows 11</span></h1>
-    <p data-en="Your apps in the Dock. Music and timers in the notch. One desktop, six looks.">Ứng dụng trên Dock. Nhạc và hẹn giờ trong tai thỏ. Một desktop, sáu phong cách.</p>
-    <div class="row"><a class="cta primary" href="#demo" data-en="Try demo ↓">Thử demo ↓</a><a class="cta" href="#download" data-en="Download">Tải xuống</a></div>
+    <h1>Windows 11<span data-en=", your way."> theo cách của bạn.</span></h1>
+    <p data-en="Drag a widget, try the Dock and click the notch to focus.">Kéo thử widget, rê chuột qua Dock và bấm tai thỏ để hẹn giờ.</p>
   </div>
-  <section id="demo" class="panel" tabindex="-1" aria-label="Web demo">
+  <section id="demo" tabindex="-1" aria-label="Web demo">
     <div class="row tools">
       <div id="presets" class="group" role="group" aria-label="Preset"></div>
-      <div id="colors" class="row" role="group" aria-label="Theme"></div>
+      <div class="row modes">
+        <div id="colors" class="row" role="group" aria-label="Theme"></div>
+        <button id="widgetToggle" aria-pressed="true" aria-controls="tiles"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M14 17.5h7m-3.5-3.5v7"/></svg>Widget</button>
+        <button id="expand" aria-label="Fullscreen" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button>
+      </div>
     </div>
     <div id="desktop" data-layout="liquid" data-palette="violet">
       <canvas id="sky" aria-hidden="true"></canvas>
@@ -50,6 +56,7 @@
           <i class="divider"></i>
           <button id="notesBtn" data-pop="memos" aria-controls="memos" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M13 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v7l-8 8Z"/><path d="M13 21v-5a3 3 0 0 1 3-3h5M8 8h7"/></svg><span data-en="Notes">Ghi chú</span></button>
         </div>
+        <div id="middle" class="cluster glass"></div>
         <button id="startFocus"><svg viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M12 14v-4m-2-8h4m-2 0v4m6 2 2-2"/></svg><span data-en="Focus">Tập trung</span></button>
         <div class="timer glass" id="timer" hidden>
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" opacity=".35"/><path d="M12 3a9 9 0 1 1-9 9" stroke-width="3"/></svg>
@@ -75,6 +82,20 @@
           </button>
         </div>
       </div>
+      <div id="tiles">
+        <button class="tile forecast" aria-describedby="tip" aria-label="Weather">
+          <span>Đà Lạt <svg viewBox="0 0 24 24"><path d="M3 11 21 3l-8 18-2-8Z" fill="currentColor"/></svg></span>
+          <strong>21°</strong>
+          <svg class="sun" viewBox="0 0 52 36" aria-hidden="true"><circle fill="#ffdc69" stroke="none" cx="33" cy="14" r="12"/><path fill="white" stroke="none" d="M10 34a8 8 0 1 1 0-16 10 10 0 0 1 19-2 9 9 0 1 1 4 18Z"/></svg>
+          <small data-en="Partly cloudy">Ít mây</small>
+          <small>↑ 24°　↓ 16°</small>
+        </button>
+        <button class="tile agenda" aria-describedby="tip" aria-label="Calendar">
+          <span data-en="MONDAY">THỨ HAI</span>
+          <strong>28</strong>
+          <span class="meeting"><b data-en="Design review">Duyệt thiết kế</b><small>09:30 – 10:00</small></span>
+        </button>
+      </div>
       <aside id="memos" hidden class="glass pop">
         <div class="title"><strong data-en="Notes">Ghi chú</strong><small data-en="3 samples">3 mẫu</small><button class="close">✕</button></div>
         <div class="entry"><b data-en="SmoothX design">Giao diện SmoothX</b><small data-en="Just now">Vừa xong</small><p data-en="Keep the middle clear for work windows.">Giữ khoảng trống ở giữa cho cửa sổ làm việc.</p></div>
@@ -91,7 +112,7 @@
       <div class="dock glass" role="group" aria-label="Dock" id="dock"></div>
     </div>
     <div class="row settings">
-      <strong>Web demo</strong>
+      <strong data-en="Interactive demo">Thử demo</strong>
       <label><span data-en="Activity">Hoạt động</span>
         <select id="live"><option data-en="Idle">Chờ</option><option data-en="Timer">Hẹn giờ</option><option data-en="Music">Nhạc</option></select>
       </label>
@@ -106,37 +127,14 @@
         <label><span class="value"><span data-en="Thickness">Độ dày</span><output for="thickness"></output></span><input id="thickness" type="range" value="40" min="32" max="52" data-unit="px"></label>
         <label><span class="value"><span data-en="Dock size">Cỡ icon Dock</span><output for="s"></output></span><input id="s" type="range" value="40" min="26" max="52" data-unit="px"></label>
       </div>
+      <label><input id="through" type="checkbox" aria-keyshortcuts="Alt+Space"> <span data-en="Click through bars and widgets">Bấm xuyên thanh trên, Dock và widget</span> <kbd>Alt+Space</kbd></label>
+      <button id="resetDemo" data-en="Reset" type="button">Đặt lại</button>
       <label id="hide" hidden><input type="checkbox"> <span data-en="Auto-hide Dock">Tự ẩn Dock</span></label>
     </div>
-    <p class="hint" data-en="Click the notch for a timer or choose an activity. Hover or tap Dock icons to try the bounce. Use arrow keys to navigate and Esc to close. Mock data only.">Bấm tai thỏ để hẹn giờ hoặc chọn hoạt động. Rê qua hoặc chạm icon Dock để thử hiệu ứng nảy. Dùng phím mũi tên để di chuyển và Esc để đóng. Chỉ dùng dữ liệu mẫu.</p>
-  </section>
-  <section id="download" class="panel">
-    <h2 data-en="Download SmoothX">Tải xuống SmoothX</h2>
-    <div id="release" role="status"></div>
-    <a href="https://github.com/phanhuynh2606/SmoothX/releases">GitHub Releases ↗</a>
-  </section>
-  <section id="guide">
-    <h2 data-en="Getting started">Bắt đầu sử dụng</h2>
-    <div class="cards">
-      <article class="panel">
-        <h3 data-en="Install on Windows 11">Cài đặt trên Windows 11</h3>
-        <p data-en="Download both files into one folder. In PowerShell, compare the hash with the smoothx.exe entry. Stop if they differ.">Tải cả hai file vào cùng thư mục. Trong PowerShell, đối chiếu mã hash với dòng smoothx.exe. Dừng nếu khác nhau.</p>
-        <pre>Get-FileHash .\smoothx.exe -Algorithm SHA256
-Get-Content .\SHA256SUMS.txt</pre>
-        <p data-en="Quit Smooth. Preview alongside the taskbar, then exit the preview before installing.">Thoát Smooth. Chạy thử bên cạnh taskbar, sau đó thoát bản thử trước khi cài.</p>
-        <pre>.\smoothx.exe --try
-.\smoothx.exe --install</pre>
-      </article>
-      <article class="panel">
-        <h3 data-en="Customize the web demo">Tùy chỉnh demo web</h3>
-        <p data-en="Choose Custom to arrange the Menu Bar and adjust Dock size and auto-hide separately. Select Music or Timer to expand the notch. Classic uses a flat activity button.">Chọn Custom để sắp xếp Menu Bar, chỉnh riêng kích thước và tự ẩn Dock. Chọn Nhạc hoặc Hẹn giờ để mở tai thỏ. Classic dùng nút hoạt động phẳng.</p>
-        <p data-en="Click an icon for Bounce. Enable reduced motion to disable magnification and bounce. The demo never starts Windows apps.">Bấm icon để thử Bounce. Bật giảm chuyển động để tắt phóng to và nảy. Demo không khởi chạy ứng dụng Windows.</p>
-        <a href="https://github.com/phanhuynh2606/SmoothX/blob/main/docs/SMOOTHX-vi.md" data-en="Native guide (Vietnamese) ↗">Hướng dẫn bản native ↗</a>
-      </article>
-    </div>
+    <p class="hint" id="tip" data-en="Drag a card or use arrow keys. Press Enter to resize and Esc to cancel. Custom lets you move menu items. Sample data. Desktop widgets and extra layouts are previews for the next release.">Kéo thẻ hoặc dùng phím mũi tên. Bấm để đổi cỡ, Esc để hủy. Chọn Custom để di chuyển mục trên thanh menu. Widget desktop và bố cục mới là bản xem trước, dùng dữ liệu mẫu.</p>
   </section>
   <section id="native">
-    <h2 data-en="Native SmoothX 1.0.0 screenshots · sample data">Ảnh chụp native SmoothX 1.0.0 · dữ liệu mẫu</h2>
+    <h2 data-en="Inside SmoothX 1.0.0">Khám phá SmoothX 1.0.0</h2>
     <p data-en="These images come from the Windows 11 renderer. Open any image at full size. The interactive demo above runs in your browser.">Ảnh do bản Windows 11 dựng. Bấm để xem kích thước gốc. Demo tương tác phía trên chạy trong trình duyệt.</p>
     <div class="gallery">
       <figure>
@@ -165,6 +163,32 @@ Get-Content .\SHA256SUMS.txt</pre>
       </figure>
     </div>
   </section>
+  <section id="download" class="panel">
+    <h2 data-en="Get SmoothX">Tải SmoothX</h2>
+    <p data-en="Windows 11 · x64 · Free and open source">Windows 11 · x64 · Miễn phí và mã nguồn mở</p>
+    <div id="release" role="status"></div>
+    <a href="https://github.com/phanhuynh2606/SmoothX/releases">GitHub Releases ↗</a>
+  </section>
+  <section id="guide">
+    <h2 data-en="Getting started">Bắt đầu sử dụng</h2>
+    <div class="cards">
+      <article class="panel">
+        <h3 data-en="Install on Windows 11">Cài đặt trên Windows 11</h3>
+        <p data-en="Download both files into one folder. In PowerShell, compare the hash with the smoothx.exe entry. Stop if they differ.">Tải cả hai file vào cùng thư mục. Trong PowerShell, đối chiếu mã hash với dòng smoothx.exe. Dừng nếu khác nhau.</p>
+        <pre>Get-FileHash .\smoothx.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt</pre>
+        <p data-en="Quit Smooth. Preview alongside the taskbar, then exit the preview before installing.">Thoát Smooth. Chạy thử bên cạnh taskbar, sau đó thoát bản thử trước khi cài.</p>
+        <pre>.\smoothx.exe --try
+.\smoothx.exe --install</pre>
+      </article>
+      <article class="panel">
+        <h3 data-en="Customize the web demo">Tùy chỉnh demo web</h3>
+        <p data-en="In Custom, drag Notes, CPU and RAM between menu bar zones, resize the Dock or turn on auto-hide. Narrow screens hide CPU and RAM. Select Music or Timer to expand the notch. Classic uses a flat activity button.">Chọn Custom để kéo Ghi chú, CPU và RAM giữa các vùng trên thanh menu, chỉnh kích thước và bật tự ẩn Dock. Màn hình hẹp sẽ ẩn CPU và RAM. Chọn Nhạc hoặc Hẹn giờ để mở tai thỏ. Classic dùng nút hoạt động phẳng.</p>
+        <p data-en="Click an icon for Bounce. Enable reduced motion to disable magnification and bounce. The demo never starts Windows apps.">Bấm icon để thử Bounce. Bật giảm chuyển động để tắt phóng to và nảy. Demo không khởi chạy ứng dụng Windows.</p>
+        <a href="https://github.com/phanhuynh2606/SmoothX/blob/main/docs/SMOOTHX-vi.md" data-en="Native guide (Vietnamese) ↗">Hướng dẫn bản native ↗</a>
+      </article>
+    </div>
+  </section>
   <section id="compare">
     <h2 data-en="Compare desktop tools">So sánh công cụ desktop</h2>
     <div class="panel table" tabindex="0" role="region" aria-label="SmoothX · Smooth · Windhawk">
@@ -174,6 +198,9 @@ Get-Content .\SHA256SUMS.txt</pre>
       </table>
     </div>
     <h3 data-en="Windows 11 measurements">Số đo trên Windows 11</h3>
+    <p data-en="SmoothX 1.0.0 at idle, main process only. Values are averages of 60 samples. Zero means no change was detected.">SmoothX 1.0.0 khi rảnh, chỉ tính tiến trình chính. Mỗi số là trung bình 60 mẫu. Số 0 nghĩa là bộ đếm không phát hiện thay đổi.</p>
+    <div id="charts"></div>
+    <details><summary data-en="Measurement details and raw values">Điều kiện đo và số liệu chi tiết</summary>
     <p id="reference"></p>
     <div class="panel table" tabindex="0" role="region" aria-label="SmoothX benchmark">
       <table class="metrics">
@@ -184,6 +211,7 @@ Get-Content .\SHA256SUMS.txt</pre>
     <p data-en="Each cell shows the mean and range of 60 samples taken one second apart after a 15-second warm-up. CPU is normalized across all logical processors. Zero means the counter detected no change at this resolution. GPU is the busiest engine for each PID. A dash means the counter was unavailable.">Mỗi ô ghi trung bình và khoảng nhỏ nhất–lớn nhất của 60 mẫu cách nhau một giây sau 15 giây làm nóng. CPU tính trên toàn bộ luồng logic. Số 0 nghĩa là counter không phát hiện thay đổi ở độ phân giải này. GPU lấy engine bận nhất của từng PID. Dấu gạch ngang chỉ counter không có dữ liệu.</p>
     <p data-en="The active run included two rounds of interactions followed by rest. Private Bytes peaked at 56.67 MiB and averaged 32.89 MiB over the last 10 seconds.">Lượt tương tác gồm hai vòng thao tác rồi để máy nghỉ. Private Bytes đạt đỉnh 56,67 MiB và trung bình 32,89 MiB trong 10 giây cuối.</p>
     <p data-en="Smooth and Windhawk were not measured on this machine. SmoothX 0.6.0 was already running with its own desktop settings. Its guard is listed separately. These runs do not isolate the effect of upgrading.">Chưa đo Smooth gốc và Windhawk trên máy này. SmoothX 0.6.0 đã chạy sẵn với cấu hình riêng, tiến trình giám sát được tách dòng. Chênh lệch giữa hai phiên còn phụ thuộc cách chạy và cấu hình.</p>
+    </details>
   </section>
 </main>
 <footer><a href="https://github.com/phanhuynh2606/SmoothX" data-en="Source code ↗">Mã nguồn ↗</a><a href="https://github.com/phanhuynh2606/SmoothX/blob/main/CHANGELOG.md">Changelog ↗</a></footer>

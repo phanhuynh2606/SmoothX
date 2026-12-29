@@ -30,6 +30,27 @@ fn keyboard_selection_wraps_both_ways_and_handles_empty_results() {
     assert_eq!(selection(2, 4, 10), 6);
 }
 
+fn next_through(source: Through, all: bool, widgets: bool, registered: bool) -> Option<(bool, bool)> {
+    match source {
+        // One press restores the mouse even if the widget switch was left on last session.
+        Through::Shortcut if all || widgets => Some((false, false)),
+        Through::Widgets => Some((all, !widgets)),
+        Through::All | Through::Shortcut if all || registered => Some((!all, widgets)),
+        _ => None,
+    }
+}
+
+#[test]
+fn one_shortcut_restores_clicks_from_every_mode() {
+    for (all, widgets) in [(false, true), (true, false), (true, true)] {
+        assert_eq!(next_through(Through::Shortcut, all, widgets, true), Some((false, false)));
+    }
+    assert_eq!(next_through(Through::Shortcut, false, false, true), Some((true, false)));
+    assert_eq!(next_through(Through::All, false, false, false), None);
+    assert_eq!(next_through(Through::All, true, false, false), Some((false, false)));
+    assert_eq!(next_through(Through::Widgets, false, true, false), Some((false, false)));
+}
+
 /// What the held mouse button is doing. Screens are given by their input window.
 pub enum Grab {
     None,
@@ -51,7 +72,7 @@ pub enum Grab {
     /// An app being moved along the bar.
     App(String, isize),
     Island(Island),
-    Widget(Island),
+    Widget(crate::views::menu_bar::Part),
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -68,6 +89,40 @@ const NOTCH: f32 = 92.0;
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
         self.screens.iter().position(|s| s.input == win)
+    }
+
+    pub fn toggle_click_through(&mut self, source: Through) {
+        if win::captured() {
+            return;
+        }
+        if self.st.through_key != Some(true) {
+            self.st.through_key = Some(win::register_through(self.link_host()));
+        }
+        self.dirty |= topic::VIEW;
+        let key = win::THROUGH_KEY;
+        let registered = self.st.through_key == Some(true);
+        let Some((all, widgets)) = next_through(source, self.st.click_through, self.st.cfg.general.desktop_click_through, registered) else {
+            self.say(key, tr("Not available"));
+            return;
+        };
+        self.st.click_through = all;
+        if widgets != self.st.cfg.general.desktop_click_through {
+            self.set(|c| c.general.desktop_click_through = widgets);
+        }
+        if all || widgets {
+            self.desktop.end_edit();
+        }
+        if all {
+            if self.soft {
+                self.close(false);
+            }
+            if let Some(n) = self.pointer.and_then(|(w, _, _)| self.index(w)) {
+                self.point(n, None);
+            }
+        }
+        let title = if !all && widgets { tr("Click through widgets") } else { tr("Click through bars and widgets") };
+        let status = if all || widgets { tr("On") } else { tr("Off") };
+        self.say(title, &format!("{status} · {}", if registered { key } else { tr("Not available") }));
     }
 
     pub fn input(&mut self, e: Ev) {
@@ -157,7 +212,9 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x, y);
                     }
-                    (Slot::Bar(Island::Status), None) if far > ISLAND_DRAG && self.st.cfg.bar.menu_bar() && self.shown.panel.is_none() => {
+                    (Slot::Bar(Island::Status), None)
+                        if far > ISLAND_DRAG && self.st.cfg.bar.menu_bar() && (self.shown.panel.is_none() || matches!(self.panel(), Some(What::Settings(Page::Bar | Page::Desktop)))) =>
+                    {
                         let place = *place;
                         let Some(i) = self.screens[n].spot(Slot::Bar(Island::Status), place).and_then(|(s, _)| s.widget) else { return };
                         self.hide_tip();
@@ -277,10 +334,6 @@ impl App {
                 }
             }
         }
-        let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
-        if let (true, Some((x, y))) = (over_apps, at) {
-            self.screens[n].lens_to(x, y, self.st.cfg.bar.vertical());
-        }
         if hit == self.hover {
             return;
         }
@@ -302,8 +355,12 @@ impl App {
             if let (Slot::Bar(i), true) = (slot, was.is_none_or(|w| (w.0, w.1) != (win, slot))) {
                 self.screens[n].lift(&self.st, i, true, self.motion);
             }
-            if over_apps && !matches!(was, Some((w, Slot::Bar(Island::Apps), _)) if w == win) {
-                self.screens[n].magnify(&self.st, true, self.motion);
+            if slot == Slot::Bar(Island::Apps) {
+                let icon = place.and_then(|p| self.screens[n].spot(slot, p)).filter(|(s, _)| s.pic.is_some()).map(|(_, r)| r);
+                if let Some(r) = icon {
+                    self.screens[n].lens_to(r.cx(), r.cy(), self.st.cfg.bar.vertical());
+                }
+                self.screens[n].magnify(&self.st, icon.is_some(), self.motion);
             }
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
@@ -635,10 +692,18 @@ impl App {
             Slide::BounceSpeed => self.customize(|c| c.bar.bounce_speed = 0.5 + (v * 30.0).round() / 20.0),
             Slide::MaxHops => self.customize(|c| c.bar.max_hops = 1 + (11.0 * v).round() as u8),
             Slide::DisplayThickness(name) => self.customize(|c| c.menu.displays.entry(name.clone()).or_default().thickness = Some((32.0 + 20.0 * v).round() as u8)),
+            Slide::GenieDuration => self.set(|c| c.genie.duration_ms = 50 + 10 * (195. * v).round() as u16),
+            Slide::GenieTiles => self.set(|c| c.genie.tiles = 8 + (88. * v).round() as u8),
             Slide::MagnifyScale => self.customize(|c| c.bar.magnify_scale = 1.0 + (v * 20.0).round() / 20.0),
-            Slide::MagnifyRange => self.customize(|c| c.bar.magnify_range = 1 + (v * 4.0).round() as u8),
             Slide::RevealDelay => self.customize(|c| c.bar.reveal_delay_ms = (v * Bar::MAX_DELAY as f32).round() as u16),
-            Slide::IconSize => self.customize(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
+            Slide::IconSize => self.customize(|c| {
+                let size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round();
+                if c.bar.mac() {
+                    c.bar.mac_icon_size = Some(size);
+                } else {
+                    c.bar.icon_size = size;
+                }
+            }),
         }
     }
     fn slide_end(&mut self, s: &Slide) {
@@ -691,10 +756,10 @@ impl App {
             self.set(|c| c.bar.pins = Some(pins));
         }
     }
-    fn drag_widget(&mut self, n: usize, i: Island, x: f32, y: f32) {
+    fn drag_widget(&mut self, n: usize, i: crate::views::menu_bar::Part, x: f32, y: f32) {
         use smooth_core::config::Zone;
         let screen = &self.screens[n];
-        let target = screen.island(Island::Status).filter(|r| r.contains(x, y)).map(|r| {
+        let target = screen.island(Island::Status).filter(|r| y >= 0. && y <= r.bottom() + 48.).map(|r| {
             let u = (x - r.x) / r.w;
             (
                 screen.m.id,
@@ -721,7 +786,7 @@ impl App {
             // A crowded zone may have no room even for the compact target.
             if screen.and_then(|s| s.surface(Slot::Bar(Island::Status))).is_some_and(|s| s.page.out.spots.iter().any(|spot| spot.widget == Some(i))) {
                 let name = self.st.displays.get(&monitor).cloned();
-                self.set(|c| c.menu.set_zone(name.as_deref(), i, z));
+                self.set(|c| i.place(c, name.as_deref(), z));
             }
         }
     }
@@ -1247,7 +1312,7 @@ impl App {
             }
             self.hover = None;
         }
-        if std::mem::take(&mut self.focus_tray) && self.panel() == Some(&What::Quick(Quick::Main)) && self.shown.menu.is_none() {
+        if std::mem::take(&mut self.focus_tray) && self.panel() == Some(&What::Quick(Quick::Tray)) && self.shown.menu.is_none() {
             if let Some((n, slot)) = self.front() {
                 let p = self.screens[n].surface(slot).and_then(|s| first_tray(s.page.order().into_iter().filter_map(|p| Some((p, &s.page.spot(p)?.act)))));
                 if let Some(p) = p {
@@ -1318,7 +1383,7 @@ impl App {
                 }
             }
             Key::Tray => {
-                self.open(What::Quick(Quick::Main), Some(self.here()), None);
+                self.open(What::Quick(Quick::Tray), Some(self.here()), None);
                 // The icons only have places once Quick settings has been painted.
                 self.focus_tray = true;
             }
@@ -1354,7 +1419,7 @@ impl App {
                 let to = self.st.switch.get(self.st.selected).copied();
                 self.end_switch(to.is_none());
                 if let Some(h) = to {
-                    wins::activate(h);
+                    self.activate_window(h);
                 }
             }
         }

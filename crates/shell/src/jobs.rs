@@ -22,6 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    FolderIcons(bool),
     AppMenu(isize, Vec<os::wins::MenuItem>),
     LaunchFailed(String, u64),
     Key(os::keys::Key),

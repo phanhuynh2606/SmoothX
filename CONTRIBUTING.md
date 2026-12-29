@@ -20,7 +20,7 @@ The script never pushes or publishes a release. Keep the previous marker on `mai
 
 ## Building
 
-[Rust](https://rustup.rs) and the Visual Studio C++ build tools are all that is needed.
+[Rust](https://rustup.rs) and the Visual Studio C++ build tools build the shell on Windows x64.
 
 ```
 cargo build -p smooth-shell --profile fast     builds in seconds, runs like the release

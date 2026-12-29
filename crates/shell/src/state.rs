@@ -67,6 +67,7 @@ pub enum Menu {
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
+    Explorer,
     Bar,
     Power,
     /// The languages to choose from.
@@ -83,6 +84,7 @@ pub enum Page {
     ThemeEditor,
     Motion,
     Displays,
+    Desktop,
     Bar,
     Home,
     Search,
@@ -94,8 +96,23 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 14] =
-        [Page::General, Page::Look, Page::ThemeEditor, Page::Motion, Page::Displays, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 15] = [
+        Page::General,
+        Page::Look,
+        Page::ThemeEditor,
+        Page::Motion,
+        Page::Displays,
+        Page::Desktop,
+        Page::Bar,
+        Page::Home,
+        Page::Search,
+        Page::Alerts,
+        Page::Keys,
+        Page::Ai,
+        Page::Feeds,
+        Page::Privacy,
+        Page::About,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -161,8 +178,9 @@ pub enum Slide {
     BounceSpeed,
     MaxHops,
     DisplayThickness(String),
+    GenieDuration,
+    GenieTiles,
     MagnifyScale,
-    MagnifyRange,
     RevealDelay,
 }
 
@@ -186,9 +204,18 @@ pub enum Claude {
     Code,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Through {
+    All,
+    Widgets,
+    Shortcut,
+}
+
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
+    ArrangeDesktop,
+    ClickThrough(Through),
     AppMenu(isize, os::wins::MenuItem),
     None,
     Open(What),
@@ -277,6 +304,7 @@ pub enum Act {
     ApplyPreset,
     ThemeEdit(smooth_core::themes::Command),
     Autostart(bool),
+    BlueFolders(bool),
     Claude(Claude),
     /// Ask for a new version now.
     LookForUpdate,
@@ -498,9 +526,12 @@ pub struct State {
     /// The main one of the screens with a bar.
     pub main: isize,
     pub displays: BTreeMap<isize, String>,
-    pub drop_zone: Option<(isize, Island, smooth_core::config::Zone)>,
+    pub click_through: bool,
+    pub through_key: Option<bool>,
+    pub drop_zone: Option<(isize, crate::views::menu_bar::Part, smooth_core::config::Zone)>,
     pub claude_ready: bool,
     pub autostart: bool,
+    pub blue_folders: bool,
 }
 
 impl State {
@@ -620,13 +651,26 @@ impl State {
             monitor: 0,
             main: 0,
             displays: Default::default(),
+            click_through: false,
+            through_key: None,
             drop_zone: None,
             claude_ready: false,
             autostart: false,
+            blue_folders: false,
         }
     }
     pub fn today(&self) -> Date {
         Date::of(self.now)
+    }
+    pub fn show_lunar(&self) -> bool {
+        self.cfg.home.lunar.unwrap_or_else(|| smooth_core::i18n::language_code() == "vi")
+    }
+    pub fn lunar(&self, day: Date) -> Option<smooth_core::lunar::Lunar> {
+        if self.show_lunar() {
+            smooth_core::lunar::of(day)
+        } else {
+            None
+        }
     }
     pub fn h24(&self) -> bool {
         use smooth_core::config::Clock;
@@ -706,6 +750,9 @@ impl State {
         let b = &self.cfg.bar;
         b.all_screens && (b.apps_on == AppsOn::Own || b.apps_on == AppsOn::MainAndOwn && monitor != self.main)
     }
+    pub fn explorer_id(&self) -> Option<&str> {
+        self.wins.iter().find(|w| w.exe.to_ascii_lowercase().ends_with("\\explorer.exe")).and_then(|w| self.owner.get(&w.hwnd)).map(String::as_str)
+    }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
         let mut tasks =
@@ -718,6 +765,10 @@ impl State {
                     tasks.push(Task { id: id.clone(), ..Default::default() });
                 }
             }
+        }
+        if b.mac() {
+            let id = self.explorer_id();
+            tasks.retain(|t| Some(t.id.as_str()) != id && !t.id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER));
         }
         tasks
     }

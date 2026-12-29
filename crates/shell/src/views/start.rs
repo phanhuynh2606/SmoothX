@@ -264,7 +264,12 @@ fn rows(ui: &mut Ui, mut a: Rect) {
             _ => Act::None,
         };
         let mut r = q.inset(10.0, 0.0);
-        ui.picture(&h.icon, r.cut_left(30.0).center(28.0, 28.0));
+        let pic = r.cut_left(30.0).center(28.0, 28.0);
+        if st.cfg.bar.mac() && h.kind == tr("Folder") {
+            mac::folder(ui.p, pic);
+        } else {
+            ui.picture(&h.icon, pic);
+        }
         r.cut_left(12.0);
         let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;
         ui.right(h.kind, r.cut_right(w), 11.5, 400, c.faint);
@@ -285,6 +290,7 @@ fn details(ui: &mut Ui, mut side: Rect) {
     let file = matches!(h.icon, IconRef::File(_));
     let pic = side.cut_top(if file { 76.0 } else { 62.0 });
     match &h.icon {
+        IconRef::File(_) if st.cfg.bar.mac() && h.kind == tr("Folder") => mac::folder(ui.p, pic.center(70., 70.)),
         IconRef::File(p) => ui.picture(&IconRef::File(format!("preview:{p}")), pic.center(110.0, 72.0)),
         i => ui.picture(i, pic.center(58.0, 58.0)),
     }

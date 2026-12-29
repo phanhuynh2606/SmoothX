@@ -58,6 +58,38 @@ choice!(
 );
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(VisualPreset { SmoothX, MacBookPro, LiquidGlass, Classic, Minimal, Custom });
+choice!(MenuLayout { Full, Corners, Cluster });
+choice!(WidgetTemplate { Color, Glass, Minimal });
+choice!(GenieStyle { Off, Classic, Modern });
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Genie {
+    pub style: GenieStyle,
+    pub duration_ms: u16,
+    pub tiles: u8,
+    pub restore: bool,
+    pub excluded: Vec<String>,
+}
+
+impl Default for Genie {
+    fn default() -> Self {
+        Self { style: GenieStyle::Off, duration_ms: 300, tiles: 35, restore: true, excluded: Vec::new() }
+    }
+}
+choice!(
+    #[derive(PartialOrd, Ord)]
+    DeskWidget { Clock, Calendar, Weather, Notes, Cpu, Memory, Network, Battery, Music }
+);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Placement {
+    pub x: i32,
+    pub y: i32,
+    pub size: u8,
+}
+
 choice!(Zone { Right, Left, Center });
 choice!(WidgetIcon { Auto, Star, Hidden });
 
@@ -73,6 +105,9 @@ pub struct WidgetStyle {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Display {
+    pub clock: Option<Zone>,
+    pub battery: Option<Zone>,
+    pub sound: Option<Zone>,
     pub thickness: Option<u8>,
     pub zones: BTreeMap<Island, Zone>,
 }
@@ -164,7 +199,9 @@ impl Island {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub genie: Genie,
     pub profiles: crate::profiles::Profiles,
+    pub desktop: BTreeMap<String, BTreeMap<DeskWidget, Placement>>,
     pub general: General,
     pub look: Look,
     pub themes: crate::themes::Library,
@@ -182,10 +219,15 @@ pub struct Config {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct General {
+    pub desktop_click_through: bool,
     /// `auto`, or the code of one of the languages in `i18n`.
     pub language: String,
     pub name: String,
     pub size: Size,
+    pub explorer_icons: bool,
+    pub known_icons: bool,
+    pub explorer_glass: bool,
+    pub explorer_compact: bool,
     pub replace_taskbar: bool,
     pub win_key: bool,
     pub alt_tab: bool,
@@ -217,6 +259,7 @@ fn update_mode<'de, D: serde::Deserializer<'de>>(d: D) -> Result<UpdateMode, D::
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Look {
+    pub widget_template: WidgetTemplate,
     pub theme: Theme,
     pub glass: Glass,
     /// 0.3 (clear) – 0.95 (nearly solid).
@@ -261,12 +304,14 @@ pub struct Bar {
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
+    pub mac_icon_size: Option<f32>,
     pub dock_edge: DockEdge,
     /// Unset inherits the original bar policy.
     pub dock_hide: Option<Hide>,
     pub dock_reserve_space: Option<bool>,
     pub reveal_delay_ms: u16,
     pub magnify_scale: f32,
+    // Kept for round trips with older SmoothX versions.
     pub magnify_range: u8,
     pub show_recent: bool,
     pub recent: Vec<String>,
@@ -365,16 +410,29 @@ impl Bar {
         self.visual_preset != VisualPreset::SmoothX
     }
 
-    pub fn dock_icon(&self) -> f32 {
-        if self.visual_preset == VisualPreset::Minimal {
-            self.icon_size.min(22.)
+    pub fn mac(&self) -> bool {
+        self.visual_preset == VisualPreset::MacBookPro
+    }
+
+    pub fn configured_icon_size(&self) -> f32 {
+        if self.mac() {
+            self.mac_icon_size.unwrap_or(if self.icon_size == 26. { 40. } else { self.icon_size })
         } else {
             self.icon_size
         }
     }
+
+    pub fn dock_icon(&self) -> f32 {
+        if self.visual_preset == VisualPreset::Minimal {
+            self.icon_size.min(22.)
+        } else {
+            self.configured_icon_size()
+        }
+    }
     pub fn corner_radius(&self) -> f32 {
         match self.visual_preset {
-            VisualPreset::MacBookPro | VisualPreset::Minimal => 8.0,
+            VisualPreset::MacBookPro => 14.,
+            VisualPreset::Minimal => 8.0,
             VisualPreset::Classic => 14.,
             VisualPreset::LiquidGlass => 21.0,
             _ => self.radius,
@@ -428,6 +486,7 @@ pub struct Home {
     pub todo: bool,
     pub notifications: bool,
     pub calendar: bool,
+    pub lunar: Option<bool>,
     pub focus_minutes: i64,
 }
 
@@ -512,9 +571,14 @@ impl General {
 impl Default for General {
     fn default() -> Self {
         Self {
+            desktop_click_through: false,
             language: crate::i18n::AUTO.into(),
             name: String::new(),
             size: Size::Normal,
+            explorer_icons: false,
+            known_icons: false,
+            explorer_glass: false,
+            explorer_compact: false,
             replace_taskbar: true,
             win_key: true,
             alt_tab: true,
@@ -530,6 +594,9 @@ impl Default for General {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MenuBar {
+    pub click_through_gaps: bool,
+    pub layout: MenuLayout,
+    pub sound: Option<Zone>,
     pub control_center: bool,
     pub tiles: Vec<Tile>,
     pub thickness: u8,
@@ -541,6 +608,7 @@ pub struct MenuBar {
     pub curve: u8,
     pub active_app: bool,
     pub clock: Zone,
+    pub mac_clock: Option<Zone>,
     pub battery: Zone,
     pub zones: BTreeMap<Island, Zone>,
     pub widgets: BTreeMap<Island, WidgetStyle>,
@@ -560,6 +628,9 @@ impl Default for MenuBar {
     fn default() -> Self {
         Self {
             control_center: false,
+            click_through_gaps: false,
+            layout: MenuLayout::Full,
+            sound: None,
             tiles: Tile::ALL.to_vec(),
             thickness: 40,
             margin: None,
@@ -570,6 +641,7 @@ impl Default for MenuBar {
             curve: 14,
             active_app: true,
             clock: Zone::Left,
+            mac_clock: None,
             battery: Zone::Right,
             zones: BTreeMap::new(),
             widgets: BTreeMap::new(),
@@ -588,6 +660,9 @@ impl Default for MenuBar {
 }
 
 impl MenuBar {
+    pub fn corners(&self, preset: VisualPreset) -> bool {
+        preset == VisualPreset::Custom && self.layout == MenuLayout::Corners
+    }
     pub fn set_zone(&mut self, name: Option<&str>, i: Island, z: Zone) {
         if let Some(name) = name.filter(|_| self.per_monitor) {
             self.displays.entry(name.to_owned()).or_default().zones.insert(i, z);
@@ -645,6 +720,7 @@ impl MenuBar {
 impl Default for Look {
     fn default() -> Self {
         Self {
+            widget_template: WidgetTemplate::Color,
             theme: Theme::Auto,
             glass: Glass::Live,
             tint: 0.62,
@@ -667,6 +743,19 @@ impl Default for Look {
         }
     }
 }
+#[test]
+fn mac_dock_size_is_independent_and_bounded() {
+    let mut cfg = Config::default();
+    let original = cfg.bar.dock_icon();
+    cfg.bar.visual_preset = VisualPreset::MacBookPro;
+    assert_eq!(cfg.bar.dock_icon(), 40.);
+    cfg.bar.mac_icon_size = Some(101.);
+    cfg.repair();
+    assert_eq!(cfg.bar.dock_icon(), Bar::ICON_SIZE_MAX);
+    cfg.bar.visual_preset = VisualPreset::SmoothX;
+    assert_eq!(cfg.bar.dock_icon(), original);
+}
+
 impl Default for Bar {
     fn default() -> Self {
         use Island::*;
@@ -683,6 +772,7 @@ impl Default for Bar {
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
+            mac_icon_size: None,
             dock_edge: DockEdge::Bottom,
             dock_hide: None,
             dock_reserve_space: None,
@@ -717,7 +807,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, lunar: None, focus_minutes: 25 }
     }
 }
 impl Default for WeatherCfg {
@@ -789,7 +879,9 @@ impl Config {
             toml::Value::Table(good).try_into().unwrap_or_default()
         }
         let mut c = Config {
+            genie: section(&t, "genie"),
             profiles: section(&t, "profiles"),
+            desktop: section(&t, "desktop"),
             general: section(&t, "general"),
             look: section(&t, "look"),
             themes: section(&t, "themes"),
@@ -815,6 +907,8 @@ impl Config {
         self.home.notifications || self.alerts.in_pill || self.alerts.codes
     }
     pub fn repair(&mut self) {
+        self.genie.duration_ms = self.genie.duration_ms.clamp(50, 2000);
+        self.genie.tiles = self.genie.tiles.clamp(8, 96);
         // A language this version does not have, from a newer one or a typo, follows the system.
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
@@ -839,6 +933,11 @@ impl Config {
             b.active_color.clear();
         }
         b.trim_recent();
+        for position in self.desktop.values_mut().flat_map(|screen| screen.values_mut()) {
+            position.size = position.size.min(2);
+            position.x = position.x.clamp(0, 65535);
+            position.y = position.y.clamp(0, 65535);
+        }
         let m = &mut self.menu;
         for d in m.displays.values_mut() {
             d.thickness = d.thickness.map(|t| t.clamp(32, 52));
@@ -877,6 +976,7 @@ impl Config {
         l.offset = l.offset.clamp(-18, 18);
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.radius = if self.bar.radius.is_finite() { self.bar.radius.clamp(0.0, Bar::RADIUS_MAX) } else { Bar::RADIUS_MAX };
+        self.bar.mac_icon_size = self.bar.mac_icon_size.filter(|s| s.is_finite()).map(|s| s.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round());
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -1050,4 +1150,27 @@ mod tests {
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }
+}
+
+#[test]
+fn genie_is_opt_in_and_bounds_the_work_per_frame() {
+    assert_eq!(Config::parse("").genie.style, GenieStyle::Off);
+    let c = Config::parse("[genie]\nstyle='modern'\nduration_ms=42\ntiles=125\nexcluded=['editor.exe']");
+    assert_eq!((c.genie.style, c.genie.duration_ms, c.genie.tiles), (GenieStyle::Modern, 50, 96));
+    assert_eq!(Config::parse(&toml::to_string(&c).unwrap()).genie, c.genie);
+}
+
+#[test]
+fn desktop_layout_survives_restart_and_old_configs_have_no_cards() {
+    assert!(Config::parse("[menu]\nclock='left'").desktop.is_empty());
+    let cfg = Config::parse("[general]\ndesktop_click_through=true\n[look]\nwidget_template='glass'\n[menu]\nclick_through_gaps=true\nlayout='corners'\nsound='center'\n[desktop.external]\nclock={x=80,y=160,size=1}\ncpu={x=-20,size=9}");
+    let cards = &cfg.desktop["external"];
+    assert_eq!(cards[&DeskWidget::Cpu].x, 0);
+    assert_eq!(cards[&DeskWidget::Cpu].size, 2);
+    let loaded = Config::parse(&toml::to_string(&cfg).unwrap());
+    assert_eq!(loaded.desktop, cfg.desktop);
+    assert!(loaded.general.desktop_click_through && loaded.menu.click_through_gaps);
+    assert_eq!(loaded.look.widget_template, WidgetTemplate::Glass);
+    assert_eq!(loaded.menu.sound, Some(Zone::Center));
+    assert_eq!(loaded.menu.layout, MenuLayout::Corners);
 }

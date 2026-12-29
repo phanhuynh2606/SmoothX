@@ -6,6 +6,8 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
+pub mod mac;
+
 pub mod g {
     //! Glyphs of Segoe Fluent Icons.
     pub const SETTINGS: char = '\u{E713}';
@@ -118,7 +120,7 @@ pub struct Spot {
     pub tip: Option<String>,
     /// Can be dragged along the bar.
     pub drag: Option<String>,
-    pub widget: Option<smooth_core::config::Island>,
+    pub widget: Option<crate::views::menu_bar::Part>,
     /// Something of the stash that can be dragged into other programs.
     pub take: Option<u64>,
     /// The sprite that gives way when this is pressed.
@@ -137,6 +139,10 @@ pub struct Sprite {
 #[derive(Clone)]
 pub enum Drawn {
     Icon(Rc<Bitmap>, f32),
+    Tile(Rc<Bitmap>),
+    Folder,
+    Launch,
+    Bin,
     /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
@@ -149,7 +155,8 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
-            (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Tile(a), Drawn::Tile(b)) => Rc::ptr_eq(a, b),
+            (Drawn::Folder, Drawn::Folder) | (Drawn::Bin, Drawn::Bin) | (Drawn::Launch, Drawn::Launch) | (Drawn::Mark, Drawn::Mark) => true,
             _ => false,
         }
     }
@@ -158,6 +165,7 @@ impl PartialEq for Drawn {
 /// Everything a view declares besides what it paints.
 #[derive(Default, Clone)]
 pub struct Out {
+    pub groups: Vec<Rect>,
     pub spots: Vec<Spot>,
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,
@@ -376,6 +384,8 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
         match i {
             IconRef::Glyph(gl) => self.p.icon(*gl, r, r.h * 0.56, self.c.text),
+            IconRef::App(k) if self.st.cfg.bar.mac() && r.w >= 24. => draw_sprite(self.p, &self.c, &mac::app(self.st, k, self.st.app_name(k)), r),
+            IconRef::File(k) if self.st.cfg.bar.mac() && std::path::Path::new(k).is_absolute() && mac::document(self.p, r, k) => {}
             IconRef::App(k) | IconRef::File(k) => match if matches!(i, IconRef::App(_)) { self.st.app_icon(k) } else { self.st.icon(k) } {
                 Some(b) => self.p.image_fit(&b, r, 1.0),
                 None => letter(self.p, &self.c, &self.st.app_name(k), r),
@@ -412,6 +422,18 @@ pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
 
 pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
+        Drawn::Tile(b) => mac::tile(p, r, b),
+        Drawn::Folder => mac::folder(p, r),
+        Drawn::Bin => mac::bin(p, r),
+        Drawn::Launch => {
+            mac::plate(p, r, smooth_core::color::rgb(0x3264e5));
+            let step = r.w * 0.232;
+            for i in 0..9 {
+                let x = r.cx() + (i % 3 - 1) as f32 * step;
+                let y = r.cy() + (i / 3 - 1) as f32 * step;
+                p.fill(rect(x - step * 0.36, y - step * 0.36, step * 0.72, step * 0.72), step * 0.22, Color::WHITE.alpha(if i == 4 { 0.62 } else { 1. }));
+            }
+        }
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h.min(r.w) / 2.0, *col),
