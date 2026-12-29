@@ -1,5 +1,11 @@
 # Changes
 
+## 1.1.1
+
+- Open SmoothX controls from the three-dot button in the background apps list. Right-click a row to open the app's own menu.
+- Adjust SmoothX widget height and corner radius in the theme editor. The preview follows the selected thickness, down to 26 px.
+- Keep more screen space available when the notch only appears during live activities.
+
 ## 1.1.0
 
 - Arrange desktop widgets, choose templates and toggle click-through with Alt+Space.

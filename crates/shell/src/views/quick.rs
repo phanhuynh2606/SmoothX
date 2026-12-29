@@ -16,7 +16,7 @@ fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
 }
 
-fn tray_label(st: &State, i: usize) -> String {
+pub(super) fn tray_label(st: &State, i: usize) -> String {
     let tip = &st.tray[i].tip;
     if tip.is_empty() {
         tr("App in the background").to_string()
@@ -488,7 +488,9 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 button.tip = Some(action.into());
                 button.detail = label.clone();
                 button.role = Role::Toggle(on);
-                ui.icon_button(menu, g::MORE, tr("Menu"), Act::TrayMenu(i)).detail = label.clone();
+                let more = ui.icon_button(menu, g::MORE, tr("Menu"), Act::TrayOptions(i));
+                more.detail = label.clone();
+                more.alt = Act::TrayMenu(i);
                 let spot = ui.spot(row, &label, 11., Act::Tray(i));
                 spot.alt = Act::TrayMenu(i);
                 spot.tip = Some(label.clone());

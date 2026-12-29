@@ -318,7 +318,7 @@ impl Overlay {
         // Explorer identifies each app bar by HWND. Both overlay windows receive STRIP.
         for (n, hwnd) in [self.show, self.input].into_iter().enumerate() {
             if let Some(edge) = st.cfg.bar.edges().get(n).filter(|e| st.cfg.bar.reserves(**e)) {
-                let height = (layout::strip(st, self.m.id, *edge) * self.scale).round() as i32;
+                let height = (layout::reserved(st, self.m.id, *edge) * self.scale).round() as i32;
                 self.strips[n].get_or_insert_with(|| Strip::new(hwnd, win::STRIP)).set(&self.m, native_edge(&st.cfg.bar, *edge), height);
             } else {
                 self.strips[n] = None;
@@ -332,13 +332,9 @@ impl Overlay {
             return;
         }
         let Some(work) = smooth_platform::taskbar::work_area(self.m.id) else { return };
-        if st
-            .cfg
-            .bar
-            .edges()
-            .iter()
-            .any(|e| st.cfg.bar.reserves(*e) && smooth_platform::taskbar::strip_uncovered(work, &self.m, native_edge(&st.cfg.bar, *e), (layout::strip(st, self.m.id, *e) * self.scale).round() as i32))
-        {
+        if st.cfg.bar.edges().iter().any(|e| {
+            st.cfg.bar.reserves(*e) && smooth_platform::taskbar::strip_uncovered(work, &self.m, native_edge(&st.cfg.bar, *e), (layout::reserved(st, self.m.id, *e) * self.scale).round() as i32)
+        }) {
             self.reserve(st, true);
         }
     }

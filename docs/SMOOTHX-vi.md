@@ -60,7 +60,7 @@ Chọn **Cài đặt → Giao diện → MacBook Pro → Áp dụng**. Mở **Wi
 ### Thanh menu và ứng dụng chạy nền
 
 - Bấm nút **Trung tâm điều khiển** để mở bảng tổng hợp. Nút **Wi-Fi** mở danh sách mạng. Nút **loa** mở âm lượng chung, thiết bị đầu ra và bộ trộn âm thanh từng ứng dụng. Bấm pin để xem nguồn điện.
-- Mở **Trung tâm điều khiển → Chạy nền** hoặc bấm phải thanh trên và chọn **Chạy nền**. **Win+B** cũng mở danh sách khi SmoothX quản lý phím Windows. Bấm tên để gửi thao tác bấm biểu tượng khay, bấm **…** hoặc bấm phải để mở menu ứng dụng, bấm ghim để đưa biểu tượng lên thanh.
+- Mở **Trung tâm điều khiển → Chạy nền** hoặc bấm phải thanh trên và chọn **Chạy nền**. **Win+B** cũng mở danh sách khi SmoothX quản lý phím Windows. Bấm tên để gửi thao tác bấm biểu tượng khay, bấm **…** để mở tùy chọn của SmoothX, bấm phải trên dòng để gọi trực tiếp menu ứng dụng, bấm ghim để đưa biểu tượng lên thanh.
 - Danh sách này hiển thị các biểu tượng khay mà SmoothX nhận được khi thay thế thanh tác vụ. Chọn **Trình quản lý tác vụ** để xem cả những tiến trình không có biểu tượng khay.
 
 ### File Explorer của Windows

@@ -27,15 +27,16 @@ macro_rules! appearance {
     ($($section:ident { $($parent:ident.$field:ident:$ty:ty),+ }),+) => {
         #[derive(Clone,Debug,PartialEq,Serialize,Deserialize)]
         #[serde(default)]
-        pub struct Appearance {$( $(pub $field:$ty,)+ )+}
+        pub struct Appearance {pub island_radius:f32, $( $(pub $field:$ty,)+ )+}
         impl Default for Appearance {
             fn default()->Self {Self::capture(&Config::default())}
         }
         impl Appearance {
             pub fn capture(c:&Config)->Self {
-                Self {$( $($field:c.$parent.$field.clone(),)+ )+}
+                Self {island_radius:c.bar.radius, $( $($field:c.$parent.$field.clone(),)+ )+}
             }
             fn put(self,c:&mut Config,only:Option<Section>) {
+                if only.is_none() || only==Some(Section::Menu) {c.bar.radius=self.island_radius;}
                 $(if only.is_none() || only==Some(Section::$section) {$(c.$parent.$field=self.$field;)+})+
             }
         }
@@ -226,6 +227,7 @@ mod tests {
         assert_eq!(c.look.opacity, 99);
         s.drag(true);
         s.edit(&mut c, |c| c.look.opacity = 55);
+        s.edit(&mut c, |c| c.bar.radius = 3.);
         assert_eq!(s.committed(&c), old);
         s.cancel(&mut c);
         assert_eq!(c, old);

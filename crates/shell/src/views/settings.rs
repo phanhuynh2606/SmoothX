@@ -418,7 +418,9 @@ fn rows(l: &mut List, p: Page) {
                 for (&id, name) in &st.displays {
                     l.section(name);
                     extra_zones(l, Some(id));
-                    l.slider(tr("Thickness"), st.thickness(id) as f32, 32.0, 52.0, Slide::DisplayThickness(name.clone()));
+                    if cfg.bar.visual_preset != VisualPreset::Minimal {
+                        l.slider(tr("Thickness"), st.thickness(id) as f32, MenuBar::MIN_THICKNESS as f32, MenuBar::MAX_THICKNESS as f32, Slide::DisplayThickness(name.clone()));
+                    }
                     for &i in &cfg.bar.order {
                         if matches!(i, Island::Pill | Island::Apps | Island::ShowDesktop) {
                             continue;
@@ -447,9 +449,9 @@ fn rows(l: &mut List, p: Page) {
                 if !cfg.bar.dual_bar() {
                     l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
                 }
-                l.slider(tr("Corner radius"), cfg.bar.radius, 0.0, Bar::RADIUS_MAX, Slide::Radius);
-            } else {
-                menu_controls(l);
+            }
+            menu_controls(l);
+            if cfg.bar.menu_bar() {
                 l.toggle(tr("Click through empty space"), tr("Menu Bar"), cfg.menu.click_through_gaps, |c| c.menu.click_through_gaps ^= true);
             }
             l.toggle(tr("Hide the pill when idle"), tr("Click the clock to open Home. Live activities still appear."), cfg.bar.hide_idle_pill, |c| c.bar.hide_idle_pill ^= true);
@@ -852,7 +854,8 @@ fn appearance(l: &mut List) {
     ui.p.fill_gradient(screen, 9.0, &[(0.0, ui.c.track), (1.0, ui.c.accent.alpha(0.45))], true);
     screen = screen.inset(8.0, 6.0);
     for &edge in sample.edges() {
-        let mut strip = if edge == Edge::Top { screen.cut_top(18.0) } else { screen.cut_bottom(18.0) };
+        let height = if minimal || sample.dock(edge) { 18. } else { ui.st.cfg.menu.thickness as f32 * 0.4 };
+        let mut strip = if edge == Edge::Top { screen.cut_top(height) } else { screen.cut_bottom(height) };
         if sample.dual_bar() && edge == Edge::Bottom {
             strip = if minimal { strip.center(strip.w * 0.36, 14.) } else { strip.center(strip.w * 0.5, strip.h) };
         }
@@ -1088,7 +1091,17 @@ fn menu_controls(l: &mut List) {
     let preset = cfg.bar.visual_preset;
     let w = l.ui.ctx.w;
     let max = m.max_margin(w);
-    l.slider(tr("Thickness"), m.thickness as f32, 32.0, 52.0, Slide::Thickness);
+    if preset == VisualPreset::Minimal {
+        return;
+    }
+    l.slider(tr("Thickness"), m.thickness as f32, MenuBar::MIN_THICKNESS as f32, MenuBar::MAX_THICKNESS as f32, Slide::Thickness);
+    if preset == VisualPreset::SmoothX {
+        l.slider(tr("Corner radius"), cfg.bar.radius, 0.0, Bar::RADIUS_MAX, Slide::Radius);
+        return;
+    }
+    if preset == VisualPreset::Classic {
+        return;
+    }
     if max > 0.0 {
         l.slider(tr("Margin"), m.margin(preset, w), 0.0, max, Slide::Margin(max));
     }

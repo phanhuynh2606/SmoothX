@@ -24,13 +24,33 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     out
 }
 
+/// Temporary activities can cover a window without resizing it.
+pub fn reserved(st: &State, monitor: isize, edge: Edge) -> f32 {
+    let b = &st.cfg.bar;
+    let m = &st.cfg.menu;
+    if edge == Edge::Top && b.menu_bar() {
+        let rail = m.top(b.visual_preset) + st.thickness(monitor) as f32;
+        return if m.notch_for(b.visual_preset) == Notch::Always { rail.max(m.notch_height_for(st.thickness(monitor))) } else { rail };
+    }
+    if !b.menu_bar() && (!b.dual_bar() || edge == Edge::Top) {
+        let widgets = MARGIN + st.thickness(monitor) as f32;
+        if b.dual_bar() {
+            return widgets;
+        }
+        let (height, margin) = bar::Dock::dimensions(b.dock_icon());
+        return widgets.max(height + margin + 3.);
+    }
+    strip(st, monitor, edge)
+}
+
 pub fn strip(st: &State, monitor: isize, edge: Edge) -> f32 {
     let m = &st.cfg.menu;
     if st.cfg.bar.edge_for(Island::Apps) == edge {
-        return STRIP.max(st.cfg.bar.dock_icon() + 18.0 + (st.cfg.bar.dock_icon() * 0.25).round().max(MARGIN));
+        let dock = STRIP.max(st.cfg.bar.dock_icon() + 18.0 + (st.cfg.bar.dock_icon() * 0.25).round().max(MARGIN));
+        return if st.cfg.bar.dual_bar() { dock } else { dock.max(MARGIN + st.thickness(monitor) as f32) };
     }
     if edge != Edge::Top || !st.cfg.bar.menu_bar() {
-        return STRIP;
+        return STRIP.max(MARGIN + st.thickness(monitor) as f32);
     }
     if m.notch_for(st.cfg.bar.visual_preset) == Notch::Off {
         m.top(st.cfg.bar.visual_preset) + st.thickness(monitor) as f32
@@ -155,22 +175,22 @@ fn place_row(st: &State, sh: &Shared, ctx: &mut Ctx, edge: Edge, grown: Option<(
     // Like everything next to a panel, it leaves when there is no room for both.
     placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
     let bottom = edge == Edge::Bottom;
-    let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
+    let rest = if b.menu_bar() { bar::H } else { st.thickness(ctx.monitor) as f32 };
+    let line = if bottom { ctx.h - MARGIN } else { MARGIN };
     let place = |p: Placed<Island>| {
-        let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
         let h = match grown {
             Some((i, s)) if i == p.kind && st.cfg.bar.dual_bar() => s.1.min((ctx.h - STRIP - 2.0 * MARGIN).max(1.0)),
             Some((i, s)) if i == p.kind => s.1,
-            _ if p.kind == Island::Pill => bar::pill_height(st),
+            _ if p.kind == Island::Pill && st.pill() != Pill::Idle => bar::pill_height(st),
             _ if p.kind == Island::Apps => d.thickness,
-            _ => bar::H,
+            _ => rest,
         };
         if p.kind == Island::Apps {
             let y = d.margin + 3.0;
             return (p.kind, rect(p.x, if bottom { ctx.h - y - h } else { y }, p.w, h));
         }
         // Panels grow away from the edge.
-        (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
+        (p.kind, rect(p.x, if bottom { line - h } else { line }, p.w, h))
     };
     out.extend(placed.into_iter().map(place));
 }
@@ -299,6 +319,26 @@ mod tests {
         st.cfg.look.text = "#000000".into();
         st.style_palette();
         assert!(st.pal.text.contrast(st.pal.solid) >= 4.5);
+    }
+    #[test]
+    fn compact_widgets_and_transient_notch_reserve_only_visible_space() {
+        let (mut ctx, mut st) = screen(1920., 1080.);
+        st.cfg.bar.visual_preset = smooth_core::config::VisualPreset::SmoothX;
+        st.cfg.bar.dual = true;
+        let sh = shared();
+        for h in [26, 50] {
+            st.cfg.menu.thickness = h;
+            let row = islands(&st, &sh, &mut ctx, None);
+            let status = row.iter().find(|p| p.0 == Island::Status).unwrap().1;
+            assert_eq!(status.h, h as f32);
+            assert_eq!(reserved(&st, 0, Edge::Top), status.bottom());
+        }
+        st.cfg.bar.visual_preset = smooth_core::config::VisualPreset::MacBookPro;
+        st.cfg.menu.thickness = 26;
+        st.cfg.menu.notch = Notch::ActiveOnly;
+        assert_eq!(reserved(&st, 0, Edge::Top), 26.);
+        st.cfg.menu.notch = Notch::Always;
+        assert_eq!(reserved(&st, 0, Edge::Top), st.cfg.menu.notch_height());
     }
     #[test]
     fn display_thickness_follows_name_after_reconnect() {

@@ -142,7 +142,7 @@ Turn on *Settings → Bar → Islands → Show desktop* for a button in the corn
 Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.
 
 On the menu bar, click Wi-Fi to pick a network, the speaker to adjust output and individual apps, or Control Center for all controls.
-Open *Control Center → In the background* or press **Win+B** while SmoothX handles Windows shortcuts. Click a tray app, open its menu with a right-click, or pin its icon. Task Manager also lists processes without tray icons.
+Open *Control Center → In the background* or press **Win+B** while SmoothX handles Windows shortcuts. Click a tray app, use **…** for SmoothX controls, or right-click the row for the app’s own menu. Task Manager also lists processes without tray icons.
 You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
 Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
 

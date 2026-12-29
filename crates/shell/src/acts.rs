@@ -148,8 +148,9 @@ impl App {
                     self.say(tr("Windows did not allow it"), &self.st.app_name(&id));
                 }
             }
-            Act::EndProcess(pid) => {
-                if !wins::end_task(pid) {
+            Act::EndProcess(window, pid) => {
+                let owner = self.st.tray.iter().any(|icon| icon.hwnd == window && tray::owner_pid(icon) == pid);
+                if !owner || !wins::end_task(pid) {
                     self.say(tr("Windows did not allow it"), "");
                 }
             }
@@ -393,6 +394,11 @@ impl App {
                     self.later(Tick::TrayClick, tray::double_click_time().as_millis() as u64);
                 }
                 self.tray_icon(i, at, if again { tray::Click::Double } else { tray::Click::Left });
+            }
+            Act::TrayOptions(i) => {
+                let Some(icon) = self.st.tray.get(i) else { return };
+                let menu = Menu::Tray(icon.hwnd, tray::owner_pid(icon), icon.pin_key.clone());
+                self.act(Act::Open(What::Menu(menu)), at);
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
 

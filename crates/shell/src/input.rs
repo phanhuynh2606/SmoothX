@@ -8,7 +8,7 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Bar, Island};
+use smooth_core::config::{Bar, Island, MenuBar};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
@@ -570,12 +570,7 @@ impl App {
                         }
                         let act = match (&spot.alt, slot) {
                             (Act::None, _) if self.is_island(n, slot) => Act::Open(What::Menu(Menu::Bar)),
-                            (Act::TrayMenu(i), _) if win::held(VK_SHIFT) => {
-                                let Some(icon) = self.st.tray.get(*i) else { return };
-                                let pid = smooth_platform::tray::owner_pid(icon);
-                                let end = (pid != 0 && !wins::is_shell(pid)).then_some(pid);
-                                Act::Open(What::Menu(Menu::Tray(end, icon.pin_key.clone())))
-                            }
+                            (Act::TrayMenu(i), _) if win::held(VK_SHIFT) => Act::TrayOptions(*i),
                             _ => spot.alt,
                         };
                         self.act(act, at);
@@ -680,7 +675,7 @@ impl App {
             Slide::BarScale => self.customize(|c| c.look.bar_scale = (85. + v * 30.).round() as u8),
             Slide::PanelScale => self.customize(|c| c.look.panel_scale = (85. + v * 30.).round() as u8),
             Slide::Tint => self.customize(|c| c.look.tint = 0.3 + 0.65 * v),
-            Slide::Thickness => self.customize(|c| c.menu.thickness = (32.0 + 20.0 * v).round() as u8),
+            Slide::Thickness => self.customize(|c| c.menu.thickness = MenuBar::thickness_at(v)),
             Slide::Margin(max) => self.customize(|c| c.menu.margin = Some((max * v).round() as u8)),
             Slide::EndRadius => self.customize(|c| c.menu.radius = Some(((c.menu.thickness as f32 / 2.0).min(24.0) * v).round() as u8)),
             Slide::NotchWidth => self.customize(|c| c.menu.width = (120.0 + 280.0 * v).round() as u16),
@@ -691,7 +686,7 @@ impl App {
             Slide::BounceHeight => self.customize(|c| c.bar.bounce_height = (6.0 + 30.0 * v).round() as u8),
             Slide::BounceSpeed => self.customize(|c| c.bar.bounce_speed = 0.5 + (v * 30.0).round() / 20.0),
             Slide::MaxHops => self.customize(|c| c.bar.max_hops = 1 + (11.0 * v).round() as u8),
-            Slide::DisplayThickness(name) => self.customize(|c| c.menu.displays.entry(name.clone()).or_default().thickness = Some((32.0 + 20.0 * v).round() as u8)),
+            Slide::DisplayThickness(name) => self.customize(|c| c.menu.displays.entry(name.clone()).or_default().thickness = Some(MenuBar::thickness_at(v))),
             Slide::GenieDuration => self.set(|c| c.genie.duration_ms = 50 + 10 * (195. * v).round() as u16),
             Slide::GenieTiles => self.set(|c| c.genie.tiles = 8 + (88. * v).round() as u8),
             Slide::MagnifyScale => self.customize(|c| c.bar.magnify_scale = 1.0 + (v * 20.0).round() / 20.0),
@@ -1281,7 +1276,7 @@ impl App {
         let Some((s, r)) = self.screens[n].spot(slot, p).map(|(s, r)| (s.clone(), r)) else { return };
         // Shift+F10 opens the normal menu, never the Shift+right click action (End task).
         let act = if menu { s.alt } else { s.act };
-        let (x, y) = if matches!(act, Act::Tray(_) | Act::TrayMenu(_)) { r.center_point() } else { (r.x, r.bottom()) };
+        let (x, y) = if matches!(act, Act::Tray(_) | Act::TrayMenu(_) | Act::TrayOptions(_)) { r.center_point() } else { (r.x, r.bottom()) };
         self.act(act, At { monitor: self.screens[n].m.id, slot, from: r, x, y });
     }
     /// Arrow keys on a slider change it.

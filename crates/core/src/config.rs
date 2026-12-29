@@ -660,6 +660,11 @@ impl Default for MenuBar {
 }
 
 impl MenuBar {
+    pub const MIN_THICKNESS: u8 = 26;
+    pub const MAX_THICKNESS: u8 = 52;
+    pub fn thickness_at(v: f32) -> u8 {
+        Self::MIN_THICKNESS + ((Self::MAX_THICKNESS - Self::MIN_THICKNESS) as f32 * v.clamp(0., 1.)).round() as u8
+    }
     pub fn corners(&self, preset: VisualPreset) -> bool {
         preset == VisualPreset::Custom && self.layout == MenuLayout::Corners
     }
@@ -940,7 +945,7 @@ impl Config {
         }
         let m = &mut self.menu;
         for d in m.displays.values_mut() {
-            d.thickness = d.thickness.map(|t| t.clamp(32, 52));
+            d.thickness = d.thickness.map(|t| t.clamp(MenuBar::MIN_THICKNESS, MenuBar::MAX_THICKNESS));
         }
         for style in m.widgets.values_mut() {
             if Color::parse(&style.color).is_none() {
@@ -948,7 +953,7 @@ impl Config {
             }
             style.label = style.label.trim().chars().filter(|c| !c.is_control()).take(32).collect();
         }
-        m.thickness = m.thickness.clamp(32, 52);
+        m.thickness = m.thickness.clamp(MenuBar::MIN_THICKNESS, MenuBar::MAX_THICKNESS);
         m.margin = m.margin.map(|v| v.min(120));
         m.radius = m.radius.map(|v| v.min(24));
         m.width = m.width.clamp(120, 400);

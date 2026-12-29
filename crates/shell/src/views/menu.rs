@@ -177,11 +177,17 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
         ],
-        Menu::Tray(pid, key) => {
+        Menu::Tray(window, pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
             let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone()))];
-            if let Some(pid) = pid {
-                rows.push(bad(g::STOP, tr("End task"), Act::EndProcess(*pid)));
+            if let Some((index, icon)) = st.tray.iter().enumerate().find(|(_, icon)| icon.hwnd == *window && icon.pin_key == *key) {
+                if *pid != 0 && smooth_platform::tray::owner_pid(icon) == *pid {
+                    let label = format!("{} · {}", tr("Menu"), super::quick::tray_label(st, index));
+                    rows.insert(0, i(g::MORE, &label, Act::TrayMenu(index)));
+                    if !smooth_platform::wins::is_shell(*pid) {
+                        rows.push(bad(g::STOP, tr("End task"), Act::EndProcess(*window, *pid)));
+                    }
+                }
             }
             rows
         }
@@ -213,6 +219,15 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
     }
+}
+
+#[test]
+fn tray_options_still_allow_pinning_without_a_native_menu() {
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+    let st = State::new(Default::default(), look);
+    let rows = items(&st, 0, &Menu::Tray(0, 0, "test".into()));
+    assert_eq!(rows.len(), 1);
+    assert!(matches!(rows[0].as_ref().unwrap().act, Act::Set(_)));
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {

@@ -74,7 +74,7 @@ pub enum Menu {
     Language,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
-    Tray(Option<u32>, String),
+    Tray(isize, u32, String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -238,7 +238,7 @@ pub enum Act {
     ResetIcon(String),
     CloseApp(String),
     EndTask(String),
-    EndProcess(u32),
+    EndProcess(isize, u32),
     Window(isize),
     ShowDesktop,
     CloseWindow(isize),
@@ -291,6 +291,7 @@ pub enum Act {
     Plan(u128),
     Tray(usize),
     TrayMenu(usize),
+    TrayOptions(usize),
     Wallpaper(String),
     ScreenDay(i64),
     RefreshDeveloper,

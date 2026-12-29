@@ -24,11 +24,13 @@ pub struct Dock {
     pub button: f32,
 }
 impl Dock {
+    pub fn dimensions(icon: f32) -> (f32, f32) {
+        ((icon + 14.0).max(H), (icon * 0.25).round().max(8.0))
+    }
     pub fn new(b: &Bar, ctx: Ctx) -> Self {
         let icon = b.dock_icon();
         let padding = (icon * 0.18).round().max(5.0);
-        let margin = (icon * 0.25).round().max(8.0);
-        let thickness = (icon + 14.0).max(H);
+        let (thickness, margin) = Self::dimensions(icon);
         let button = (icon + 12.0).clamp(42.0, if b.vertical() && ctx.h < 420.0 { 42.0 } else { 56.0 });
         let scale = if b.magnify { b.magnify_scale } else { 1.0 };
         let slot = (icon * scale + 4.0).ceil().max(42.0);
