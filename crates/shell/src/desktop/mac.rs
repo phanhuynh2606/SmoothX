@@ -219,7 +219,11 @@ pub(super) fn draw(ui: &mut Ui, preview: bool, k: Kind, editing: bool) {
         }
         Memory | Battery => {
             let stats = &st.stats;
-            let value = if k == Memory { (stats.mem_total > 0).then(|| stats.mem_used as f32 / stats.mem_total as f32) } else { st.battery.map(|b| b.percent as f32 / 100.) };
+            let value = match k {
+                Memory if stats.mem_total > 0 => Some(stats.mem_used as f32 / stats.mem_total as f32),
+                Memory => None,
+                _ => st.battery.map(|b| b.percent as f32 / 100.),
+            };
             let mut label = body;
             let ring = if wide && !large { label.cut_left(body.h + 8.) } else { label.cut_top(body.h * 0.72) };
             ui.p.ring(ring.cx(), ring.cy(), ring.h * 0.39, ring.h * 0.075, value.unwrap_or(0.), accent, accent.alpha(0.18));
